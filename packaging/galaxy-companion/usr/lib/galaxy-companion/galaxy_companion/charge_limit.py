@@ -92,10 +92,18 @@ def apply(state, root=POWER_SUPPLY, current=None):
     if method == "threshold":
         battery = root / settings.get("battery", "")
         end = state["limit"] if state["enabled"] else 100
-        _write(battery / "charge_control_end_threshold", end)
         start = battery / "charge_control_start_threshold"
+        start_value = max(0, end - RESUME_BELOW) if state["enabled"] else 0
+        end_path = battery / "charge_control_end_threshold"
+        # The service runs this every minute: rewriting the same values would
+        # make the driver re-evaluate and announce a change each time.
+        if _read(end_path) == str(end) and (
+                not start.exists() or _read(start) == str(start_value)):
+            return None
+        # End first: a driver may refuse a start at or above the old end.
+        _write(end_path, end)
         if start.exists():
-            _write(start, max(0, end - RESUME_BELOW) if state["enabled"] else 0)
+            _write(start, start_value)
         return f"threshold {end}"
     if method == "charge-behaviour":
         attribute = root / settings.get("charger", "") / "charge_behaviour"
