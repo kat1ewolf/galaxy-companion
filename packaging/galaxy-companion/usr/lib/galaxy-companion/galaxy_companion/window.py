@@ -23,6 +23,7 @@ from .hardware import HardwareClient
 from .i18n import _, N_
 from .key_selector import KeyChooser, chord_label
 from .keyboard_diagnostics_ui import add_to_about as add_keyboard_diagnostics
+from .spen_info_ui import PenInfoGroup, PenTestGroup
 from .spen_status import remote_status_phase
 
 
@@ -785,6 +786,8 @@ class CompanionWindow(Adw.ApplicationWindow):
         hero_box.append(self.pen_remote_status)
         hero.add(hero_box)
         page.add(hero)
+        self.pen_info = PenInfoGroup(self.hardware)
+        page.add(self.pen_info)
 
         remote = Adw.PreferencesGroup(
             title=_("Remote features"),
@@ -902,6 +905,7 @@ class CompanionWindow(Adw.ApplicationWindow):
         )
         pointer.add(acceleration)
         page.add(pointer)
+        page.add(PenTestGroup())
         self._update_remote_sections()
         return page
 
@@ -1274,6 +1278,7 @@ class CompanionWindow(Adw.ApplicationWindow):
     def _update_pen(self):
         if not hasattr(self, "pen_status"):
             return
+        self.pen_info.refresh()
         state = self.hardware.state
         remote_enabled = (
             state.bluetooth_available
