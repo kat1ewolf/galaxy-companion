@@ -88,6 +88,12 @@ class ProfileTests(unittest.TestCase):
         found = device.build(data, ("samsung,star2lte",), "", frozenset({"haptics", "fingerprint"}))
         self.assertNotIn("fingerprint", found.features)
 
+    def test_tab_s9_plus_by_compatible(self):
+        found = self.resolve(("qcom,sm8550", "samsung,gts9pwifi"), "Samsung Galaxy Tab S9+ Wi-Fi")
+        self.assertEqual((found.id, found.model, found.form_factor), ("gts9pwifi", "SM-X810", "tablet"))
+        self.assertTrue(found.has("dual-boot") and found.has("charge-limit") and found.has("fast-charge"))
+        self.assertFalse(found.has("keyboard-cover"))
+
     def test_model_string_matches_when_compatible_does_not(self):
         found = self.resolve(("vendor,other",), "Samsung Galaxy S9+ (SM-G965F)")
         self.assertEqual(found.id, "star2lte")
@@ -177,6 +183,13 @@ class WindowPageTests(unittest.TestCase):
         self.assertEqual(pages, ["home", "haptics", "led", "other"])
         for absent in ("pen", "keyboard", "dualboot", "updates", "fingerprint"):
             self.assertNotIn(absent, pages)
+
+    def test_galaxy_tab_s9_plus_pages(self):
+        pages = self.pages("gts9pwifi")
+        # The charge limit lives on the battery page, so there is no "Other";
+        # no pogo keyboard yet and no published port updates.
+        expected = ["home", "pen", "haptics", "fingerprint", "battery"]
+        self.assertEqual([p for p in pages if p != "dualboot"], expected)
 
     def test_device_with_nothing_shows_only_home(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -65,11 +65,16 @@ own package, under `/usr/share/galaxy-companion/devices/<id>.json`.
 | `dual-boot` | Android/Linux switching, with the Dualboot Android app ([dual-boot.md](dual-boot.md)) | no |
 | `updates` | whole-port updates published as GitHub releases | no |
 | `notification-led` | LED page: rules for a multicolour status LED (notifications per app, battery, charging, media), quiet hours | no |
-| `charge-limit` | "Other" page: stop charging at a chosen level | no |
+| `charge-limit` | stop charging at a chosen level: on the Battery page, or "Other" without one | no |
+| `battery` | Battery page: level, time left, charger, live gauge readings | no |
+| `fast-charge` | Battery page: fast charging on or off | no |
 | `bixby-key` | "Other" page: single, double and long press of the Bixby button, with the S Pen's actions | no |
 
 The S Pen page appears with `spen` plus `spen-dock` or `spen-remote`: a bare
-digitizer has nothing to configure. A leading minus (`"-haptics"`) removes a
+digitizer has nothing to configure. It opens with an information group (the
+pen, dock, charging, Bluetooth, pressure levels, tilt and digitizer, read
+from the driver's attributes and the digitizer's evdev axes) and ends with a
+box to try the pen, which shows its live pressure, tilt and button. A leading minus (`"-haptics"`) removes a
 feature that would otherwise be detected.
 
 ## Fields
@@ -92,7 +97,8 @@ All sections are optional; only the ones a listed feature needs are read.
     "dock_attribute": "pen_docked",            // /sys/bus/i2c/devices/*/<this>
     "ble_reset_attribute": "pen_ble_reset",
     "battery_supply": "gts9u-spen",            // /sys/class/power_supply/<this>
-    "pointer_aspect": 1.6                      // panel width / height
+    "pointer_aspect": 1.6,                     // panel width / height
+    "model": "S Pen (EJ-PX710)"                // optional, shown on the S Pen page
   },
   "keyboard_cover": {
     "input_prefix": "Book Cover Keyboard",     // evdev name the backend grabs
@@ -124,6 +130,11 @@ All sections are optional; only the ones a listed feature needs are read.
                    "battery": "max170xx_battery",    // /sys/class/power_supply/<this>
                    "charger": "max77705-charger",    // has charge_behaviour (that method)
                    "levels": [60, 65, 70, 75, 80, 85, 90, 95]},  // optional
+  "battery": {"battery": "sm5714-battery",   // the fuel gauge, /sys/class/power_supply/<this>
+              "charger": "sm5714-usb"},      // optional: online, usb_type, voltage_max, current_max
+  "fast_charge": {"parameter": "/sys/module/sm5440_direct/parameters/fast_charge",
+                  "adapter": "USB PD PPS",   // shown in the switch's description
+                  "active": "..."},          // optional; default: "active" next to the switch
   "updates": {"repository": "owner/repo", "device": "gts9uwifi",
               "identity_file": "/usr/lib/gts9u-release.json",
               "asset_pattern": "regex of the installation ZIP name",
@@ -172,6 +183,27 @@ device; a charger that ignores the request would make the option a lie.
   (`charge_behaviour`). `galaxy-companion-charge-limit.service` polls the
   battery every minute, stops at the limit and resumes 5 points below; stopping
   the service always resumes charging.
+
+## Battery page
+
+`battery` adds a page that reads the fuel gauge every two seconds while it
+is on screen: level, status, voltage, current, power, temperature, design
+capacity and the charge thresholds, plus the adapter from the `charger`
+supply (`usb_type`, and its negotiated `voltage_max` × `current_max`). The
+time to full or empty comes from UPower. A reading the driver does not
+provide is not shown. With a battery page, the charge limit moves there from
+"Other".
+
+## Fast charging
+
+`fast_charge.parameter` is a boolean module parameter (only a
+`/sys/module/<module>/parameters/<name>` path is accepted, since a root
+helper writes it). `galaxy-companion-charge-limit fast-charge on|off`
+saves the choice in `/var/lib/galaxy-companion/fast-charge.json`, and the
+charge-limit service writes it again at boot and every minute, because the
+module may load after the service. Until the person changes it, the
+driver's own default stays. A read-only `active` parameter next to it, when
+the driver has one, lets the page say "Fast charging" while it happens.
 
 ## Flashlight
 

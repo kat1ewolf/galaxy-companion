@@ -6,11 +6,14 @@ mainline Linux kernel, with Ubuntu and GNOME as the first target.
 It shows a page for each piece of hardware the device has (S Pen, keyboard cover,
 vibration motor, fingerprint reader, status LED, dual boot, system updates), a
 home page with the device name, model, processor and memory, and other options
-such as a battery charge limit where the device supports them.
+such as a battery charge limit where the device supports them. Devices whose
+profile describes the battery get a Battery page with live readings, the charge
+limit and, where the charger driver allows it, a fast charging switch.
 
 ## Compatible devices
 
 - Galaxy Tab S9 Ultra (SM-X910)
+- Galaxy Tab S9+ Wi-Fi (SM-X810), with the Tab S9 Ultra port adapted to it
 - Galaxy S9+ (SM-G965F)
 
 Other devices run with the features that can be detected without a profile.

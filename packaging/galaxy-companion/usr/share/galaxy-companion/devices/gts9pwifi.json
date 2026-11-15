@@ -1,0 +1,98 @@
+{
+  "id": "gts9pwifi",
+  "name": "Galaxy Tab S9+",
+  "model": "SM-X810",
+  "form_factor": "tablet",
+  "soc": "Qualcomm Snapdragon 8 Gen 2 for Galaxy (SM8550)",
+  "match": {
+    "compatible": [
+      "samsung,gts9pwifi"
+    ],
+    "model": [
+      "Samsung Galaxy Tab S9+ Wi-Fi"
+    ]
+  },
+  "features": [
+    "spen",
+    "spen-dock",
+    "spen-remote",
+    "haptics",
+    "fingerprint",
+    "flashlight",
+    "dual-boot",
+    "battery",
+    "charge-limit",
+    "fast-charge"
+  ],
+  "port": {
+    "name": "Ubuntu gts9pwifi port (from the gts9uwifi port)",
+    "website": "https://github.com/agcarbajo/ubuntu-galaxy-tab-s9-ultra",
+    "issues": "https://github.com/agcarbajo/ubuntu-galaxy-tab-s9-ultra/issues"
+  },
+  "spen": {
+    "model": "S Pen (EJ-PX710)",
+    "digitizer_input": "Wacom EMR Digitizer",
+    "digitizer_driver": "samsung-wacom-w90xx",
+    "dock_attribute": "pen_docked",
+    "ble_reset_attribute": "pen_ble_reset",
+    "battery_supply": "gts9u-spen",
+    "pointer_aspect": 1.6
+  },
+  "haptics": {
+    "vibrator_input": "gpio-vibrator",
+    "fixed_intensity": true
+  },
+  "flashlight": {
+    "led": "white:flash",
+    "helper": "/usr/bin/gts9u-flashlight",
+    "schema": "io.github.agcarbajo.GTS9UFlashlight",
+    "icon": "gts9u-flashlight-symbolic"
+  },
+  "dual_boot": {
+    "partitions": [
+      {
+        "name": "boot",
+        "size": 100663296,
+        "fallback": "/dev/sda21"
+      },
+      {
+        "name": "init_boot",
+        "size": 8388608,
+        "fallback": "/dev/sda22"
+      },
+      {
+        "name": "vendor_boot",
+        "size": 100663296,
+        "fallback": "/dev/sda24"
+      },
+      {
+        "name": "dtbo",
+        "size": 16777216,
+        "fallback": "/dev/sda30"
+      }
+    ],
+    "kernel_partition": "boot",
+    "linux_root": "linuxroot",
+    "android_data": "userdata",
+    "android_devices": [
+      "gts9pwifi",
+      "gts9p"
+    ],
+    "sets_dir": "/var/lib/gts9u-boot-sets",
+    "backups_dir": "/var/lib/gts9u-boot-backups",
+    "noask_rule": "/etc/polkit-1/rules.d/49-gts9u-boot-switch.rules"
+  },
+  "battery": {
+    "battery": "sm5714-battery",
+    "charger": "sm5714-usb"
+  },
+  "charge_limit": {
+    "method": "threshold",
+    "battery": "sm5714-battery",
+    "levels": [50, 55, 60, 65, 70, 75, 80, 85, 90, 95]
+  },
+  "fast_charge": {
+    "parameter": "/sys/module/sm5440_direct/parameters/fast_charge",
+    "adapter": "USB PD PPS"
+  }
+}
