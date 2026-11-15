@@ -1,9 +1,10 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: MIT
-"""Battery charge limit.  Runs as root.
+"""Battery charging settings: charge limit and fast charging.  Runs as root.
 
-    galaxy-companion-charge-limit daemon          the system service
-    galaxy-companion-charge-limit set on|off N    from the app, through pkexec
+    galaxy-companion-charge-limit daemon            the system service
+    galaxy-companion-charge-limit set on|off N      from the app, through pkexec
+    galaxy-companion-charge-limit fast-charge on|off  likewise
 """
 import signal
 import subprocess
@@ -13,14 +14,14 @@ import time
 
 # Installed: /usr/libexec next to /usr/lib/galaxy-companion; same from a checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
-from galaxy_companion import charge_limit  # noqa: E402
+from galaxy_companion import charge_limit, fast_charge  # noqa: E402
 
 POLL_SECONDS = 60
 
 
 def daemon():
-    if not charge_limit.available():
-        return 0  # this device has no confirmed way to limit charging
+    if not (charge_limit.available() or fast_charge.available()):
+        return 0  # nothing on this device for the service to keep
     wake = {"now": True}
 
     def reload(*_args):
@@ -34,12 +35,21 @@ def daemon():
     signal.signal(signal.SIGTERM, stop)
     while True:
         wake["now"] = False
-        try:
-            written = charge_limit.apply(charge_limit.load())
-            if written:
-                print(f"charge limit: {written}", flush=True)
-        except OSError as error:
-            print(f"charge limit: {error}", file=sys.stderr, flush=True)
+        if charge_limit.available():
+            try:
+                written = charge_limit.apply(charge_limit.load())
+                if written:
+                    print(f"charge limit: {written}", flush=True)
+            except OSError as error:
+                print(f"charge limit: {error}", file=sys.stderr, flush=True)
+        # Also every minute: the charger's module may load after the service.
+        if fast_charge.available():
+            try:
+                written = fast_charge.apply()
+                if written:
+                    print(written, flush=True)
+            except OSError as error:
+                print(f"fast charging: {error}", file=sys.stderr, flush=True)
         for _ in range(POLL_SECONDS):
             if wake["now"]:
                 break
@@ -62,11 +72,30 @@ def set_limit(argv):
     return 0
 
 
+def set_fast_charge(argv):
+    if len(argv) != 1 or argv[0] not in ("on", "off"):
+        print("usage: galaxy-companion-charge-limit fast-charge on|off", file=sys.stderr)
+        return 1
+    if not fast_charge.available():
+        print("this device has no fast charging switch", file=sys.stderr)
+        return 1
+    fast_charge.save(argv[0] == "on")
+    try:
+        fast_charge.apply()
+    except OSError as error:
+        print(f"fast charging: {error}", file=sys.stderr)
+        return 1
+    subprocess.run(["systemctl", "reload-or-restart", "galaxy-companion-charge-limit.service"], check=False)
+    return 0
+
+
 def main(argv):
     if argv[1:2] == ["daemon"]:
         return daemon()
     if argv[1:2] == ["set"]:
         return set_limit(argv[2:])
+    if argv[1:2] == ["fast-charge"]:
+        return set_fast_charge(argv[2:])
     print(__doc__, file=sys.stderr)
     return 1
 

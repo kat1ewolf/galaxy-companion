@@ -52,6 +52,8 @@ FEATURES = (
     "notification-led",  # RGB status LED driven by user rules
     "charge-limit",    # stop charging at a chosen battery level
     "bixby-key",       # side Bixby button, mapped like the S Pen button
+    "battery",         # battery page: live level, charger and fuel gauge readings
+    "fast-charge",     # switch between normal and fast (direct) charging
 )
 
 # Input device names that are a vibration motor driven through FF_RUMBLE.
@@ -81,6 +83,8 @@ class Device:
     updates: dict = field(default_factory=dict)
     notification_led: dict = field(default_factory=dict)
     charge_limit: dict = field(default_factory=dict)
+    battery: dict = field(default_factory=dict)
+    fast_charge: dict = field(default_factory=dict)
     bixby_key: dict = field(default_factory=dict)
     port: dict = field(default_factory=dict)
     profile_path: str = ""
@@ -228,6 +232,8 @@ def build(data, compatible=(), model="", detected=frozenset()):
         updates=data.get("updates", {}),
         notification_led=data.get("notification_led", {}),
         charge_limit=data.get("charge_limit", {}),
+        battery=data.get("battery", {}),
+        fast_charge=data.get("fast_charge", {}),
         bixby_key=data.get("bixby_key", {}),
         port=data.get("port", {}),
         profile_path=data.get("profile_path", ""),

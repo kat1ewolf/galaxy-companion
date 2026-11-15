@@ -1,5 +1,5 @@
 [Unit]
-Description=Galaxy Companion battery charge limit
+Description=Galaxy Companion battery charge limit and fast charging
 After=systemd-modules-load.service
 
 [Service]
