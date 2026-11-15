@@ -9,8 +9,14 @@ from .i18n import _
 CHARGE_HELPER = "/usr/libexec/galaxy-companion-charge-limit"
 
 
+def _limit_here():
+    """The charge limit lives on the battery page when the device has one."""
+    from . import battery_info
+    return charge_limit.available() and not battery_info.available()
+
+
 def has_options():
-    return charge_limit.available() or device.current().has("bixby-key")
+    return _limit_here() or device.current().has("bixby-key")
 
 
 class OtherPage(Adw.PreferencesPage):
@@ -21,8 +27,8 @@ class OtherPage(Adw.PreferencesPage):
         self.set_margin_bottom(18)
         if device.current().has("bixby-key"):
             self.add(self._bixby_group())
-        if charge_limit.available():
-            self.add(self._battery_group())
+        if _limit_here():
+            self.add(ChargeLimitGroup())
 
     # -- Bixby button ---------------------------------------------------------
 
@@ -37,12 +43,16 @@ class OtherPage(Adw.PreferencesPage):
             group.add(self.window._action_row(f"bixby-{gesture}", title, subtitle))
         return group
 
-    # -- battery charge limit --------------------------------------------------
 
-    def _battery_group(self):
-        group = Adw.PreferencesGroup(title=_("Battery"), description=_(
-            "Keeping the battery below a full charge makes it last longer, which helps "
-            "a device that stays plugged in most of the time."))
+class ChargeLimitGroup(Adw.PreferencesGroup):
+    """Stop charging at a chosen level: on the battery page, or here without one."""
+
+    def __init__(self, title=None, description=None):
+        super().__init__(
+            title=_("Battery") if title is None else title,
+            description=_(
+                "Keeping the battery below a full charge makes it last longer, which helps "
+                "a device that stays plugged in most of the time.") if description is None else description)
         state = charge_limit.load()
         self.levels = charge_limit.levels()
         self._applying = False
@@ -51,14 +61,16 @@ class OtherPage(Adw.PreferencesPage):
         self.limit_level = Adw.ComboRow(title=_("Charge up to"), model=Gtk.StringList.new(
             [f"{level} %" for level in self.levels]), visible=state["enabled"])
         self.limit_level.set_selected(self.levels.index(state["limit"]))
-        level = charge_limit.battery_level()
-        if level is not None:
-            self.limit_level.set_subtitle(_("The battery is at {percent} %").format(percent=level))
+        self.refresh_level()
         self.limit_switch.connect("notify::active", self._limit_changed)
         self.limit_level.connect("notify::selected", self._limit_changed)
-        group.add(self.limit_switch)
-        group.add(self.limit_level)
-        return group
+        self.add(self.limit_switch)
+        self.add(self.limit_level)
+
+    def refresh_level(self, level=None):
+        level = charge_limit.battery_level() if level is None else level
+        if level is not None:
+            self.limit_level.set_subtitle(_("The battery is at {percent} %").format(percent=level))
 
     def _limit_changed(self, *_args):
         if self._applying:

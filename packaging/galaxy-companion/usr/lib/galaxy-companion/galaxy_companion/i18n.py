@@ -10,8 +10,9 @@ from .update_translations import ES as UPDATE_ES
 from .fingerprint_languages import TRANSLATIONS as FINGERPRINT_LANGUAGES
 from .update_languages import TRANSLATIONS as UPDATE_LANGUAGES
 from .keyboard_translations import TRANSLATIONS as KEYBOARD_TRANSLATIONS
+from .battery_translations import TRANSLATIONS as BATTERY_TRANSLATIONS
 
-TRANSLATIONS = {**TRANSLATIONS, **KEYBOARD_TRANSLATIONS}
+TRANSLATIONS = {**BATTERY_TRANSLATIONS, **TRANSLATIONS, **KEYBOARD_TRANSLATIONS}
 
 
 DOMAIN = "galaxy-companion"

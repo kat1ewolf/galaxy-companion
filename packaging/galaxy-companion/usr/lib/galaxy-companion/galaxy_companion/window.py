@@ -6,10 +6,12 @@ from pathlib import Path
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from . import VERSION
+from . import battery_info
 from . import boot_sets
 from . import device
 from . import update_bundle
 from .actions import action_for, action_label, actions_for
+from .battery_page import BatteryPage
 from .fingerprint_page import FingerprintPage
 from .home_page import HomePage
 from .led_page import LedPage
@@ -247,6 +249,10 @@ class CompanionWindow(Adw.ApplicationWindow):
             self.fingerprint_page = FingerprintPage(self)
             self.view_stack.add_titled_with_icon(
                 self.fingerprint_page, "fingerprint", _("Fingerprint"), "auth-fingerprint-symbolic"
+            )
+        if has("battery") and battery_info.available():
+            self.view_stack.add_titled_with_icon(
+                BatteryPage(self), "battery", _("Battery"), "battery-good-symbolic"
             )
         # Odds and ends; only when at least one of them applies here.
         if other_page.has_options():
