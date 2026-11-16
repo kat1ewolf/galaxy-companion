@@ -20,6 +20,16 @@
   <url type="homepage">https://github.com/agcarbajo/galaxy-companion</url>
   <url type="bugtracker">https://github.com/agcarbajo/galaxy-companion/issues</url>
   <releases>
+    <release version="1.0.1" date="2026-11-15" type="stable">
+      <description>
+        <ul>
+          <li>Checking for updates works again.</li>
+          <li>The docked S Pen panel is a small card instead of a banner across the screen.</li>
+          <li>S Pen features keep working after a Bluetooth update, without the processor use it used to leave behind.</li>
+          <li>Faster start on dual-boot tablets: saved boot sets are no longer read again at every boot.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-10-19" type="stable">
       <description>
         <ul>
