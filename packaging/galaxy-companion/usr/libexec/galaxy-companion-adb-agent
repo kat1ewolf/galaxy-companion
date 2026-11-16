@@ -1,0 +1,214 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Answer adbd's "Allow USB debugging?" prompts in the desktop session.
+
+The session's end of adbd's framework socket (see galaxy_companion/adb.py).
+When an unknown computer connects, adbd sends its key; this shows Android's
+prompt with the key's fingerprint and an "Always allow from this computer"
+box, and answers OK or NO.  While the screen is locked the prompt waits for
+the unlock, as Android's does.  Once shown, a prompt that nobody answers is
+refused after a minute, because adbd asks about one computer at a time.
+
+Started with the graphical session; it does nothing until the owner turns
+debugging on and the daemon's socket appears.
+"""
+from collections import deque
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+
+from galaxy_companion import adb  # noqa: E402
+from galaxy_companion.i18n import _  # noqa: E402
+
+APP_ID = "io.github.agcarbajo.GalaxyCompanion.AdbAgent"
+CONNECT_SECONDS = 3
+ANSWER_SECONDS = 60
+
+
+class Agent(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.user = adb.current_user()
+        self.framework = None
+        self.watch = 0
+        self.pending = deque()
+        self.window = None
+        self.expiry = 0
+        self.locked = False
+        self.screensaver = None
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        self.hold()  # no window most of the time
+        self._watch_screensaver()
+        GLib.timeout_add_seconds(CONNECT_SECONDS, self._connect)
+        self._connect()
+
+    def do_activate(self):
+        pass
+
+    # -- the screen lock ---------------------------------------------------
+
+    def _watch_screensaver(self):
+        try:
+            self.screensaver = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,
+                "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver", None)
+            self.locked = bool(self.screensaver.call_sync(
+                "GetActive", None, Gio.DBusCallFlags.NONE, 2000, None).unpack()[0])
+            self.screensaver.connect("g-signal", self._screensaver_signal)
+        except GLib.Error:
+            self.screensaver = None
+            self.locked = False
+
+    def _screensaver_signal(self, _proxy, _sender, signal, parameters):
+        if signal == "ActiveChanged":
+            self.locked = bool(parameters.unpack()[0])
+            if not self.locked:
+                self._next_prompt()
+
+    # -- adbd's socket -----------------------------------------------------
+
+    def _connect(self):
+        if self.framework is None:
+            path = adb.socket_path(self.user)
+            if path.exists():
+                try:
+                    self.framework = adb.Framework(path)
+                except OSError:
+                    self.framework = None
+                else:
+                    self.watch = GLib.unix_fd_add_full(
+                        GLib.PRIORITY_DEFAULT, self.framework.fileno(),
+                        GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR,
+                        self._readable)
+        return True
+
+    def _disconnected(self):
+        if self.watch:
+            GLib.source_remove(self.watch)
+            self.watch = 0
+        if self.framework is not None:
+            self.framework.close()
+            self.framework = None
+        # adbd forgets its pending prompts when it stops; so does this.
+        self.pending.clear()
+        self._close_prompt()
+
+    def _readable(self, _fd, condition):
+        try:
+            packet = self.framework.receive() if condition & GLib.IOCondition.IN else None
+        except OSError:
+            packet = None
+        if packet is None:
+            self.watch = 0  # removed by returning False
+            self._disconnected()
+            return False
+        code, payload = packet
+        if code == adb.REQUEST:
+            self.pending.append(payload)
+            self._next_prompt()
+        return True
+
+    def _answer(self, allow, remember, key):
+        if allow and remember:
+            try:
+                adb.remember_key(key, adb.keys_path(self.user))
+            except (OSError, ValueError) as error:
+                print(f"adb agent: could not remember the key: {error}", file=sys.stderr)
+        if self.framework is not None:
+            try:
+                self.framework.answer(allow)
+            except OSError:
+                self._disconnected()
+                return
+        self._close_prompt()
+        self._next_prompt()
+
+    # -- the prompt --------------------------------------------------------
+
+    def _next_prompt(self):
+        if self.window is not None or not self.pending or self.locked:
+            return
+        self._show(self.pending.popleft())
+
+    def _close_prompt(self):
+        if self.expiry:
+            GLib.source_remove(self.expiry)
+            self.expiry = 0
+        if self.window is not None:
+            window, self.window = self.window, None
+            window.destroy()
+
+    def _show(self, key):
+        print_ = adb.fingerprint(key)
+        if print_ is None:
+            # Not a key adbd could have sent; refuse it rather than guess.
+            try:
+                self.framework.answer(False)
+            except OSError:
+                self._disconnected()
+                return
+            self._next_prompt()
+            return
+        window = Adw.Window(application=self, title=_("USB debugging"), resizable=False,
+                            default_width=420, deletable=True)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=24,
+                      margin_bottom=24, margin_start=24, margin_end=24)
+        title = Gtk.Label(label=_("Allow USB debugging?"), xalign=0, wrap=True,
+                          css_classes=["title-2"])
+        body = Gtk.Label(label=_("The computer's RSA key fingerprint is:"), xalign=0, wrap=True)
+        value = Gtk.Label(label=print_, xalign=0, wrap=True, selectable=True,
+                          css_classes=["monospace"])
+        always = Gtk.CheckButton(label=_("Always allow from this computer"))
+        buttons = Gtk.Box(spacing=12, halign=Gtk.Align.END, margin_top=12)
+        cancel = Gtk.Button(label=_("Cancel"))
+        allow = Gtk.Button(label=_("Allow"), css_classes=["suggested-action"])
+        buttons.append(cancel)
+        buttons.append(allow)
+        for widget in (title, body, value):
+            box.append(widget)
+        comment = adb.key_comment(key)
+        if comment:
+            box.append(Gtk.Label(label=comment, xalign=0, wrap=True, css_classes=["dim-label"]))
+        box.append(always)
+        box.append(buttons)
+        window.set_content(box)
+
+        answered = {"done": False}
+
+        def answer(allowed):
+            if answered["done"]:
+                return
+            answered["done"] = True
+            self._answer(allowed, always.get_active(), key)
+
+        def expired():
+            self.expiry = 0  # this source ends by returning False
+            answer(False)
+            return False
+
+        cancel.connect("clicked", lambda *_a: answer(False))
+        allow.connect("clicked", lambda *_a: answer(True))
+        window.connect("close-request", lambda *_a: (answer(False), True)[1])
+        self.window = window
+        self.expiry = GLib.timeout_add_seconds(ANSWER_SECONDS, expired)
+        window.set_default_widget(cancel)
+        window.present()
+
+
+def main():
+    if not adb.available():
+        return 0
+    return Agent().run(sys.argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

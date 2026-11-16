@@ -55,6 +55,7 @@ FEATURES = (
     "battery",         # battery page: live level, charger and fuel gauge readings
     "fast-charge",     # switch between normal and fast (direct) charging
     "sensors",         # compass, accelerometer, magnetometer and light (SSC, ssccli)
+    "adb",             # Developer settings: USB and wireless debugging (gts9u-adbd)
 )
 
 # Input device names that are a vibration motor driven through FF_RUMBLE.

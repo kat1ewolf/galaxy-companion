@@ -1,0 +1,12 @@
+[Unit]
+Description=Galaxy Companion: answer adb debugging prompts
+Documentation=file:///usr/lib/galaxy-companion/galaxy_companion/adb.py
+# Only where the port ships its adbd; idle until debugging is turned on.
+ConditionPathExists=/usr/libexec/gts9u-adbd/adbd
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/galaxy-companion-adb-agent
+Restart=on-failure
+RestartSec=5

@@ -1,0 +1,100 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Developer settings: start and stop adb debugging.  Runs as root, via pkexec.
+
+    galaxy-companion-adb set <usb 0|1> <wireless 0|1>
+    galaxy-companion-adb restart
+
+The user is the one pkexec ran this for (PKEXEC_UID), never an argument: adbd
+runs as that user, and only one user's daemon can own the USB gadget, so any
+other user's instance is stopped first.
+"""
+import os
+from pathlib import Path
+import pwd
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
+from galaxy_companion import adb  # noqa: E402
+
+
+def fail(message, code=1):
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def systemctl(*arguments):
+    return subprocess.run(["systemctl", *arguments], capture_output=True, text=True, check=False)
+
+
+def caller():
+    uid = os.environ.get("PKEXEC_UID", "")
+    if not uid.isdigit():
+        fail("run through pkexec")
+    try:
+        entry = pwd.getpwuid(int(uid))
+    except KeyError:
+        fail(f"no user with uid {uid}")
+    if entry.pw_uid == 0:
+        fail("adb debugging is for a desktop user, not root")
+    return entry.pw_name
+
+
+def write_settings(user, usb, tcp):
+    adb.SETTINGS_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(adb.SETTINGS_DIR, 0o755)
+    target = adb.settings_path(user)
+    fd, tmp = tempfile.mkstemp(dir=adb.SETTINGS_DIR, prefix=".settings-")
+    with os.fdopen(fd, "w") as out:
+        out.write(adb.format_settings(usb, tcp))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, target)
+
+
+def other_instances(user):
+    listed = systemctl("list-units", "--all", "--plain", "--no-legend", "gts9u-adbd@*.service").stdout
+    mine = adb.unit(user)
+    return [line.split()[0] for line in listed.splitlines() if line.split() and line.split()[0] != mine]
+
+
+def set_transports(user, usb, tcp):
+    for other in other_instances(user):
+        systemctl("disable", "--now", other)
+    write_settings(user, usb, tcp)
+    name = adb.unit(user)
+    if not (usb or tcp):
+        systemctl("disable", "--now", name)
+        print("debugging off")
+        return 0
+    systemctl("enable", name)
+    result = systemctl("restart", name)
+    if result.returncode != 0:
+        log = subprocess.run(["journalctl", "-u", name, "-n", "5", "-o", "cat", "--no-pager"],
+                             capture_output=True, text=True, check=False).stdout.strip()
+        fail(f"adbd did not start: {log or result.stderr.strip()}")
+    print("debugging on")
+    return 0
+
+
+def main(argv):
+    if not adb.available():
+        fail("adbd is not installed on this system", 3)
+    user = caller()
+    if len(argv) == 3 and argv[0] == "set" and argv[1] in ("0", "1") and argv[2] in ("0", "1"):
+        usb, tcp = argv[1] == "1", argv[2] == "1"
+        if usb and not adb.usb_supported():
+            fail("this tablet has no USB device controller")
+        return set_transports(user, usb, tcp)
+    if argv == ["restart"]:
+        name = adb.unit(user)
+        if systemctl("is-active", "--quiet", name).returncode == 0:
+            systemctl("restart", name)
+        return 0
+    fail(__doc__.strip(), 2)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

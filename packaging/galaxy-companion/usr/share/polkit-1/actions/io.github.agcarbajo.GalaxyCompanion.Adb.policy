@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+    Turning adb debugging on gives no computer anything by itself: adbd runs
+    as the user who turned it on, and every computer still has to be approved
+    on this screen.  Like Android's switch, the person at the device may flip
+    it without a password; anyone else needs an administrator.
+-->
+<policyconfig>
+  <vendor>Galaxy Companion</vendor>
+  <vendor_url>https://github.com/agcarbajo/galaxy-companion</vendor_url>
+
+  <action id="io.github.agcarbajo.GalaxyCompanion.adb">
+    <description>Turn USB or wireless debugging on or off</description>
+    <description xml:lang="es">Activar o desactivar la depuración USB o inalámbrica</description>
+    <message>Authentication is required to change adb debugging</message>
+    <message xml:lang="es">Se necesita autenticación para cambiar la depuración adb</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/galaxy-companion-adb</annotate>
+  </action>
+</policyconfig>

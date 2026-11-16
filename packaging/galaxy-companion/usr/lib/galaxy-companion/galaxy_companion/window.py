@@ -14,6 +14,8 @@ from .actions import action_for, action_label, actions_for
 from .battery_page import BatteryPage
 from . import sensors
 from .sensors_page import SensorsPage
+from . import adb
+from .developer_page import DeveloperPage
 from .fingerprint_page import FingerprintPage
 from .home_page import HomePage
 from .led_page import LedPage
@@ -261,6 +263,10 @@ class CompanionWindow(Adw.ApplicationWindow):
         if has("sensors") and sensors.available():
             self.view_stack.add_titled_with_icon(
                 SensorsPage(self), "sensors", _("Sensors"), "find-location-symbolic"
+            )
+        if has("adb") and adb.available():
+            self.view_stack.add_titled_with_icon(
+                DeveloperPage(self), "developer", _("Developer"), "applications-engineering-symbolic"
             )
         if other_page.has_options():
             self.view_stack.add_titled_with_icon(
