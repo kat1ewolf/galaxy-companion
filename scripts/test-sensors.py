@@ -52,6 +52,25 @@ class ParseTests(unittest.TestCase):
         self.assertAlmostEqual(sensors.magnitude((3.0, 4.0, 0.0)), 5.0)
 
 
+class SmootherTests(unittest.TestCase):
+    def test_mean_over_the_window(self):
+        smoother = sensors.Smoother(window=0.5)
+        for t, v in ((0.0, 1.0), (0.2, 2.0), (0.4, 3.0)):
+            smoother.add((v, -v), t)
+        self.assertEqual(smoother.value(), (2.0, -2.0))
+        smoother.add((10.0, -10.0), 1.0)   # the older readings leave the window
+        self.assertEqual(smoother.value(), (10.0, -10.0))
+
+    def test_headings_average_as_angles(self):
+        smoother = sensors.Smoother(circular=True)
+        smoother.add((359.0,), 0.0)
+        smoother.add((1.0,), 0.1)
+        self.assertAlmostEqual(smoother.value()[0] % 360, 0.0, places=6)
+
+    def test_empty(self):
+        self.assertIsNone(sensors.Smoother().value())
+
+
 class StreamTests(unittest.TestCase):
     def run_stream(self, script, seconds=4, restarts=False):
         got = []

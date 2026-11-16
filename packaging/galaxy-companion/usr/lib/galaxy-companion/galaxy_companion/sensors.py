@@ -56,6 +56,38 @@ def parse(sensor, line):
     return values
 
 
+class Smoother:
+    """The mean of the readings of the last `window` seconds.
+
+    Sensor noise at rest is about 0.02 m/s² on the accelerometer and 2 µT on
+    the magnetometer (S9+, 2026-11-15); shown raw, ten times a second, it
+    reads as motion.  `circular` averages compass headings as angles, so 359°
+    and 1° give 0°, not 180°.
+    """
+
+    def __init__(self, window=0.5, circular=False):
+        self.window = window
+        self.circular = circular
+        self.samples = []
+
+    def add(self, values, now):
+        self.samples.append((now, values))
+        cutoff = now - self.window
+        while self.samples and self.samples[0][0] < cutoff:
+            self.samples.pop(0)
+
+    def value(self):
+        if not self.samples:
+            return None
+        if self.circular:
+            sin = sum(math.sin(math.radians(v[0])) for _t, v in self.samples)
+            cos = sum(math.cos(math.radians(v[0])) for _t, v in self.samples)
+            return (normalise_heading(math.degrees(math.atan2(sin, cos))),)
+        count = len(self.samples)
+        return tuple(sum(v[i] for _t, v in self.samples) / count
+                     for i in range(len(self.samples[0][1])))
+
+
 def magnitude(values):
     return math.sqrt(sum(v * v for v in values))
 

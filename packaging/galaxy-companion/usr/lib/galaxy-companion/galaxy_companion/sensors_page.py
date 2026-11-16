@@ -118,6 +118,9 @@ class SensorsPage(Adw.PreferencesPage):
         self.set_margin_top(18)
         self.set_margin_bottom(18)
         self.latest = {}
+        self.smoothers = {"compass": sensors.Smoother(circular=True),
+                          "accelerometer": sensors.Smoother(),
+                          "magnetometer": sensors.Smoother()}
         self.timers = []
         self.light = sensors.LightLevel()
         self.streams = [
@@ -176,7 +179,9 @@ class SensorsPage(Adw.PreferencesPage):
     # -- updates -------------------------------------------------------------
 
     def _store(self, name, values):
-        self.latest[name] = values
+        smoother = self.smoothers[name]
+        smoother.add(values, GLib.get_monotonic_time() / 1e6)
+        self.latest[name] = smoother.value()
 
     def _mapped(self, *_args):
         for stream in self.streams:
@@ -219,8 +224,8 @@ class SensorsPage(Adw.PreferencesPage):
 
         mag = self.latest.get("magnetometer")
         if mag is not None:
-            self.mag_label.set_label("  ".join(f"{v:+.1f}" for v in mag))
-            self.field_label.set_label(f"{sensors.magnitude(mag):.1f} µT")
+            self.mag_label.set_label("  ".join(f"{v:+.0f}" for v in mag))
+            self.field_label.set_label(f"{sensors.magnitude(mag):.0f} µT")
         else:
             self.mag_label.set_label(waiting)
             self.field_label.set_label("—")
