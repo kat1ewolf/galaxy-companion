@@ -22,7 +22,8 @@
     "dual-boot",
     "battery",
     "charge-limit",
-    "fast-charge"
+    "fast-charge",
+    "sensors"
   ],
   "port": {
     "name": "Ubuntu gts9pwifi port (from the gts9uwifi port)",

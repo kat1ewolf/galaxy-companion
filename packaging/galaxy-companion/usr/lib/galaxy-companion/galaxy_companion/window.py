@@ -12,6 +12,8 @@ from . import device
 from . import update_bundle
 from .actions import action_for, action_label, actions_for
 from .battery_page import BatteryPage
+from . import sensors
+from .sensors_page import SensorsPage
 from .fingerprint_page import FingerprintPage
 from .home_page import HomePage
 from .led_page import LedPage
@@ -256,6 +258,10 @@ class CompanionWindow(Adw.ApplicationWindow):
                 BatteryPage(self), "battery", _("Battery"), "battery-good-symbolic"
             )
         # Odds and ends; only when at least one of them applies here.
+        if has("sensors") and sensors.available():
+            self.view_stack.add_titled_with_icon(
+                SensorsPage(self), "sensors", _("Sensors"), "find-location-symbolic"
+            )
         if other_page.has_options():
             self.view_stack.add_titled_with_icon(
                 other_page.OtherPage(self), "other", _("Other"), "view-more-symbolic"
