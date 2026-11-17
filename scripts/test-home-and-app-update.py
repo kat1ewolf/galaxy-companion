@@ -163,39 +163,48 @@ win.present()
 loop = GLib.MainLoop()
 GLib.timeout_add(1500, loop.quit)
 loop.run()
-narrow = win.page_menu.get_visible()
-opened = None
-if narrow:
-    win.page_menu.set_active(True)
-    opened = win.split_view.get_show_sidebar()
-    win.page_list.emit("row-activated", win.page_rows["haptics"])
-    opened = opened and not win.split_view.get_show_sidebar() and win.view_stack.get_visible_child_name() == "haptics"
-print(win.switcher_bar.get_visible(), narrow, len(win.page_rows), win.get_width(), opened)
+nav = win.navigation
+collapsed = nav.split_view.get_collapsed()
+nav.page_list.emit("row-activated", nav.rows["haptics"])
+shown = (win.view_stack.get_visible_child_name() == "haptics"
+         and (nav.split_view.get_show_content() or not collapsed))
+print(collapsed, len(nav.rows) == win.view_stack.get_pages().get_n_items() > 1,
+      win.get_width(), shown)
 """
 
 
 @unittest.skipUnless(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"), "needs a display")
-class NarrowWindowTests(unittest.TestCase):
+class SidebarWindowTests(unittest.TestCase):
+    """Pages live in a sidebar, as in GNOME Settings; narrow windows collapse it."""
+
     def state(self, width):
         env = dict(os.environ, GALAXY_COMPANION_DEVICE="gts9uwifi")
         result = subprocess.run([sys.executable, "-c", WINDOW, str(PACKAGE), str(width)], env=env,
                                 capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr[-3000:])
-        bar, menu, items, actual, navigated = result.stdout.split()[-5:]
-        self.navigated = navigated == "True"
-        return bar == "True", menu == "True", int(items), int(actual)
+        collapsed, every_page, actual, shown = result.stdout.split()[-4:]
+        return collapsed == "True", every_page == "True", int(actual), shown == "True"
 
-    def test_wide_window_keeps_the_bottom_bar(self):
-        bar, menu, items, _width = self.state(1100)
-        self.assertEqual((bar, menu), (True, False))
-        self.assertEqual(items, 6)
+    def test_wide_window_shows_sidebar_and_page_side_by_side(self):
+        collapsed, every_page, _width, shown = self.state(1100)
+        self.assertFalse(collapsed)
+        self.assertTrue(every_page)   # one sidebar row per page
+        self.assertTrue(shown)
 
-    def test_narrow_window_moves_pages_to_the_sidebar(self):
-        bar, menu, _items, width = self.state(360)
+    def test_narrow_window_navigates_like_settings(self):
+        collapsed, _every_page, width, shown = self.state(360)
         self.assertLess(width, 500)
-        self.assertEqual((bar, menu), (False, True))
-        # The hamburger opens the sidebar; picking a page shows it and closes the sidebar.
-        self.assertTrue(self.navigated)
+        self.assertTrue(collapsed)
+        # Picking a page in the collapsed sidebar opens it with a back button.
+        self.assertTrue(shown)
+
+
+class HomePageTests(unittest.TestCase):
+    def test_home_page_no_longer_updates_the_app(self):
+        source = (PACKAGE / "galaxy_companion/home_page.py").read_text()
+        self.assertNotIn("app_update", source.split('"""', 2)[2])
+        main = (PACKAGE / "galaxy_companion/main.py").read_text()
+        self.assertNotIn("_weekly_app_check", main)
 
 
 if __name__ == "__main__":

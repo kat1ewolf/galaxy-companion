@@ -54,7 +54,8 @@ class DeveloperPage(Adw.PreferencesPage):
         self.wireless_row.connect("notify::active", self._switched)
         group.add(self.wireless_row)
 
-        self.address_row = Adw.ActionRow(title=_("IP address & port"))
+        # Plain text: the title is not markup, and "&" would be an entity.
+        self.address_row = Adw.ActionRow(title=_("IP address & port"), use_markup=False)
         self.address_label = Gtk.Label(css_classes=["dim-label", "monospace"],
                                        selectable=True, xalign=1)
         self.address_row.add_suffix(self.address_label)
