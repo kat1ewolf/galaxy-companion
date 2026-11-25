@@ -1,27 +1,36 @@
 # SPDX-License-Identifier: MIT
-"""Developer settings: USB and wireless debugging over adb.
+"""Developer settings: USB and wireless debugging over adb, and the sleep mode.
 
-Shown when the profile lists `adb` and the port ships its adbd.  Laid out
-like Android's Developer options: the two switches, each confirmed once when
-turned on, and "Revoke USB debugging authorisations".
+Debugging is shown when the profile lists `adb` and the port ships its adbd.
+Laid out like Android's Developer options: the two switches, each confirmed
+once when turned on, and "Revoke USB debugging authorisations".
+
+Sleep is shown when the profile lists `sleep-mode` and the kernel offers both
+light and deep sleep: one switch, confirmed when turned on, that lets the
+tablet use deep sleep (see sleep_mode.py for why it is off).
 """
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from . import adb
+from . import adb, sleep_mode
 from .i18n import _
 
 REFRESH_SECONDS = 5
 
 
 class DeveloperPage(Adw.PreferencesPage):
-    def __init__(self, window):
+    def __init__(self, window, debugging=True, sleep=False):
         super().__init__()
         self.window = window
         self.set_margin_top(18)
         self.set_margin_bottom(18)
         self.user = adb.current_user()
         self.applying = False
-        self.add(self._debugging_group())
+        self.debugging = debugging
+        self.sleep = sleep
+        if debugging:
+            self.add(self._debugging_group())
+        if sleep:
+            self.add(self._sleep_group())
         self._refresh()
         self.connect("map", self._mapped)
         self.connect("unmap", self._unmapped)
@@ -67,6 +76,23 @@ class DeveloperPage(Adw.PreferencesPage):
         group.add(self.state_row)
         return group
 
+    def _sleep_group(self):
+        group = Adw.PreferencesGroup(
+            title=_("Sleep"),
+            description=_("This tablet uses light sleep. Deep sleep saves no more battery "
+                          "here and has failed to wake, so it is for debugging only."))
+        self.deep_row = Adw.SwitchRow(title=_("Deep sleep"),
+                                      subtitle=_("Use deep sleep instead of light sleep"))
+        self.deep_row.add_prefix(Gtk.Image(icon_name="weather-clear-night-symbolic"))
+        self.deep_row.connect("notify::active", self._deep_switched)
+        group.add(self.deep_row)
+
+        self.sleep_state_row = Adw.ActionRow(title=_("Sleep mode in use"))
+        self.sleep_state_label = Gtk.Label(css_classes=["dim-label"], xalign=1)
+        self.sleep_state_row.add_suffix(self.sleep_state_label)
+        group.add(self.sleep_state_row)
+        return group
+
     # -- state ---------------------------------------------------------------
 
     def _mapped(self, *_args):
@@ -81,6 +107,22 @@ class DeveloperPage(Adw.PreferencesPage):
     def _refresh(self):
         if self.applying:
             return True
+        if self.sleep:
+            self._refresh_sleep()
+        if self.debugging:
+            self._refresh_debugging()
+        return True
+
+    def _refresh_sleep(self):
+        self.applying = True
+        self.deep_row.set_active(sleep_mode.deep_allowed())
+        self.applying = False
+        state = sleep_mode.in_use()
+        self.sleep_state_label.set_label(
+            {sleep_mode.LIGHT: _("Light sleep"), sleep_mode.DEEP: _("Deep sleep")}.get(
+                state, state or _("Unknown")))
+
+    def _refresh_debugging(self):
         settings = adb.read_settings(self.user)
         self.applying = True  # set_active below must not apply anything
         self.usb_row.set_active(settings["usb"])
@@ -105,7 +147,6 @@ class DeveloperPage(Adw.PreferencesPage):
             self.state_label.set_label(_("Off"))
         else:
             self.state_label.set_label(_("Running") if adb.active(self.user) else _("Not running"))
-        return True
 
     # -- changes -------------------------------------------------------------
 
@@ -116,6 +157,36 @@ class DeveloperPage(Adw.PreferencesPage):
             self._confirm_on(row)
         else:
             self._apply()
+
+    def _deep_switched(self, row, _param):
+        if self.applying:
+            return
+        if not row.get_active():
+            self._run_helper(sleep_mode.HELPER, ["set", "light"], _("Sleep mode could not be changed"))
+            return
+        dialog = Adw.AlertDialog(
+            heading=_("Use deep sleep?"),
+            body=_("Deep sleep is intended for debugging only. On this tablet it saves no "
+                   "battery over light sleep, and it has failed to wake: the tablet then "
+                   "looks switched off until it is forced to restart, and unsaved work is "
+                   "lost."))
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("ok", _("OK"))
+        dialog.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+
+        def response(_dialog, answer):
+            if answer == "ok":
+                self._run_helper(sleep_mode.HELPER, ["set", "deep"],
+                                 _("Sleep mode could not be changed"))
+            else:
+                self.applying = True
+                row.set_active(False)
+                self.applying = False
+
+        dialog.connect("response", response)
+        dialog.present(self.window)
 
     def _confirm_on(self, row):
         if row is self.usb_row:
@@ -173,35 +244,42 @@ class DeveloperPage(Adw.PreferencesPage):
         dialog.present(self.window)
 
     def _run(self, arguments):
+        self._run_helper(adb.HELPER, arguments, _("Debugging could not be changed"))
+
+    def _set_sensitive(self, sensitive):
+        if self.debugging:
+            self.usb_row.set_sensitive(sensitive and adb.usb_supported())
+            self.wireless_row.set_sensitive(sensitive)
+        if self.sleep:
+            self.deep_row.set_sensitive(sensitive)
+
+    def _run_helper(self, helper, arguments, failure):
         self.applying = True
-        self.usb_row.set_sensitive(False)
-        self.wireless_row.set_sensitive(False)
+        self._set_sensitive(False)
         try:
-            process = Gio.Subprocess.new(["pkexec", adb.HELPER, *arguments],
+            process = Gio.Subprocess.new(["pkexec", helper, *arguments],
                                          Gio.SubprocessFlags.STDERR_PIPE
                                          | Gio.SubprocessFlags.STDOUT_SILENCE)
         except GLib.Error as error:
-            self._done(False, error.message)
+            self._done(False, error.message, failure)
             return
-        process.communicate_utf8_async(None, None, self._finished)
+        process.communicate_utf8_async(None, None, self._finished, failure)
 
-    def _finished(self, process, result):
+    def _finished(self, process, result, failure):
         try:
             _ok, _out, err = process.communicate_utf8_finish(result)
         except GLib.Error as error:
-            self._done(False, error.message)
+            self._done(False, error.message, failure)
             return
-        self._done(process.get_successful(), (err or "").strip())
+        self._done(process.get_successful(), (err or "").strip(), failure)
 
-    def _done(self, ok, message):
+    def _done(self, ok, message, failure):
         self.applying = False
-        self.usb_row.set_sensitive(adb.usb_supported())
-        self.wireless_row.set_sensitive(True)
+        self._set_sensitive(True)
         if not ok:
             # pkexec's own refusal (dismissed authentication) is code 126/127
             # with no message worth showing; anything else is the helper's.
-            dialog = Adw.AlertDialog(heading=_("Debugging could not be changed"),
-                                     body=message or "")
+            dialog = Adw.AlertDialog(heading=failure, body=message or "")
             dialog.add_response("close", _("Close"))
             dialog.present(self.window)
         self._refresh()

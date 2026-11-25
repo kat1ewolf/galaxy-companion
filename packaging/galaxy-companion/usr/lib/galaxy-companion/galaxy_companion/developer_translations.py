@@ -133,4 +133,64 @@ TRANSLATIONS = {
         "Permitir siempre desde este ordenador", "Toujours autoriser cet ordinateur",
         "Von diesem Computer immer zulassen", "Consenti sempre da questo computer",
         "Permitir sempre a partir deste computador"),
+    # Sleep mode
+    "Sleep": ("Suspensión", "Veille", "Ruhezustand", "Sospensione", "Suspensão"),
+    "This tablet uses light sleep. Deep sleep saves no more battery here and has failed "
+    "to wake, so it is for debugging only.": (
+        "Esta tablet usa la suspensión ligera. Aquí la suspensión profunda no ahorra más "
+        "batería y no ha llegado a despertar, así que es solo para depuración.",
+        "Cette tablette utilise la veille légère. Ici, la veille profonde n’économise pas "
+        "plus de batterie et ne s’est parfois pas réveillée : elle sert uniquement au "
+        "débogage.",
+        "Dieses Tablet nutzt den leichten Ruhezustand. Der tiefe Ruhezustand spart hier "
+        "nicht mehr Akku und ist schon nicht wieder aufgewacht, daher ist er nur zum "
+        "Debuggen gedacht.",
+        "Questo tablet usa la sospensione leggera. Qui la sospensione profonda non fa "
+        "risparmiare più batteria e a volte non si è riattivata, quindi serve solo per il "
+        "debug.",
+        "Este tablet usa a suspensão leve. Aqui a suspensão profunda não poupa mais "
+        "bateria e já falhou ao acordar, por isso serve apenas para depuração."),
+    "Deep sleep": ("Suspensión profunda", "Veille profonde", "Tiefer Ruhezustand",
+                   "Sospensione profonda", "Suspensão profunda"),
+    "Use deep sleep instead of light sleep": (
+        "Usar la suspensión profunda en lugar de la ligera",
+        "Utiliser la veille profonde au lieu de la veille légère",
+        "Tiefen statt leichten Ruhezustand verwenden",
+        "Usa la sospensione profonda invece di quella leggera",
+        "Usar a suspensão profunda em vez da leve"),
+    "Sleep mode in use": ("Modo de suspensión en uso", "Mode de veille utilisé",
+                          "Verwendeter Ruhezustand", "Modalità di sospensione in uso",
+                          "Modo de suspensão em uso"),
+    "Light sleep": ("Suspensión ligera", "Veille légère", "Leichter Ruhezustand",
+                    "Sospensione leggera", "Suspensão leve"),
+    "Use deep sleep?": ("¿Usar la suspensión profunda?", "Utiliser la veille profonde ?",
+                        "Tiefen Ruhezustand verwenden?", "Usare la sospensione profonda?",
+                        "Usar a suspensão profunda?"),
+    "Deep sleep is intended for debugging only. On this tablet it saves no battery over "
+    "light sleep, and it has failed to wake: the tablet then looks switched off until it "
+    "is forced to restart, and unsaved work is lost.": (
+        "La suspensión profunda está pensada solo para depuración. En esta tablet no ahorra "
+        "más batería que la ligera y no ha llegado a despertar: la tablet parece apagada "
+        "hasta que se fuerza un reinicio, y se pierde el trabajo sin guardar.",
+        "La veille profonde est destinée uniquement au débogage. Sur cette tablette, elle "
+        "n’économise pas plus de batterie que la veille légère et ne s’est parfois pas "
+        "réveillée : la tablette semble alors éteinte jusqu’à un redémarrage forcé, et le "
+        "travail non enregistré est perdu.",
+        "Der tiefe Ruhezustand ist nur zum Debuggen gedacht. Auf diesem Tablet spart er "
+        "nicht mehr Akku als der leichte und ist schon nicht wieder aufgewacht: Das Tablet "
+        "wirkt dann ausgeschaltet, bis ein Neustart erzwungen wird, und nicht gespeicherte "
+        "Arbeit geht verloren.",
+        "La sospensione profonda è pensata solo per il debug. Su questo tablet non fa "
+        "risparmiare più batteria di quella leggera e a volte non si è riattivata: il "
+        "tablet sembra allora spento finché non si forza il riavvio, e il lavoro non "
+        "salvato va perso.",
+        "A suspensão profunda destina-se apenas a depuração. Neste tablet não poupa mais "
+        "bateria do que a leve e já falhou ao acordar: o tablet parece então desligado até "
+        "ser forçado a reiniciar, e o trabalho não guardado perde-se."),
+    "Sleep mode could not be changed": (
+        "No se ha podido cambiar el modo de suspensión",
+        "Impossible de modifier le mode de veille",
+        "Ruhezustand konnte nicht geändert werden",
+        "Impossibile modificare la modalità di sospensione",
+        "Não foi possível alterar o modo de suspensão"),
 }

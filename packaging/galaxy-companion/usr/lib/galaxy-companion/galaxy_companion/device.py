@@ -56,6 +56,7 @@ FEATURES = (
     "fast-charge",     # switch between normal and fast (direct) charging
     "sensors",         # compass, accelerometer, magnetometer and light (SSC, ssccli)
     "adb",             # Developer settings: USB and wireless debugging (gts9u-adbd)
+    "sleep-mode",      # Developer settings: allow deep sleep instead of light sleep
 )
 
 # Input device names that are a vibration motor driven through FF_RUMBLE.

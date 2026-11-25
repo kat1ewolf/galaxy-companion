@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+    Choosing light or deep sleep changes how reliably the tablet wakes, not
+    what anyone can reach on it.  Like the other Developer settings, the
+    person at the device may change it without a password; anyone else needs
+    an administrator.
+-->
+<policyconfig>
+  <vendor>Galaxy Companion</vendor>
+  <vendor_url>https://github.com/agcarbajo/galaxy-companion</vendor_url>
+
+  <action id="io.github.agcarbajo.GalaxyCompanion.sleep-mode">
+    <description>Choose light or deep sleep</description>
+    <description xml:lang="es">Elegir suspensión ligera o profunda</description>
+    <message>Authentication is required to change the sleep mode</message>
+    <message xml:lang="es">Se necesita autenticación para cambiar el modo de suspensión</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/galaxy-companion-sleep-mode</annotate>
+  </action>
+</policyconfig>

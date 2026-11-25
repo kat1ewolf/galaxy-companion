@@ -1,0 +1,57 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Developer settings: choose light or deep sleep.  Runs as root, via pkexec.
+
+    galaxy-companion-sleep-mode set light|deep
+
+Writes the choice the port reads at boot (`sleep_mode.DEEP_FILE`, present for
+deep sleep) and selects the same state now in /sys/power/mem_sleep.  Only the
+two names above are accepted; nothing else from the caller reaches a path.
+"""
+import os
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
+from galaxy_companion import sleep_mode  # noqa: E402
+
+
+def fail(message, code=1):
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def remember(deep, deep_file=sleep_mode.DEEP_FILE):
+    if deep:
+        deep_file.parent.mkdir(parents=True, exist_ok=True)
+        deep_file.touch(mode=0o644, exist_ok=True)
+    else:
+        try:
+            deep_file.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def select(state, mem_sleep=sleep_mode.MEM_SLEEP):
+    offered, _selected = sleep_mode.read_mem_sleep(mem_sleep)
+    if state not in offered:
+        fail(f"this kernel does not offer {state} sleep")
+    with open(mem_sleep, "w") as out:
+        out.write(state + "\n")
+
+
+def main(argv, deep_file=sleep_mode.DEEP_FILE, mem_sleep=sleep_mode.MEM_SLEEP):
+    if len(argv) != 2 or argv[0] != "set" or argv[1] not in ("light", "deep"):
+        fail("usage: galaxy-companion-sleep-mode set light|deep", 2)
+    if os.geteuid() != 0:
+        fail("run through pkexec")
+    deep = argv[1] == "deep"
+    try:
+        remember(deep, deep_file)
+        select(sleep_mode.DEEP if deep else sleep_mode.LIGHT, mem_sleep)
+    except OSError as error:
+        fail(f"could not change the sleep mode: {error}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

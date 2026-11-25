@@ -15,6 +15,7 @@ from .battery_page import BatteryPage
 from . import sensors
 from .sensors_page import SensorsPage
 from . import adb
+from . import sleep_mode
 from .developer_page import DeveloperPage
 from .navigation import Navigation
 from .fingerprint_page import FingerprintPage
@@ -259,9 +260,12 @@ class CompanionWindow(Adw.ApplicationWindow):
             self.view_stack.add_titled_with_icon(
                 SensorsPage(self), "sensors", _("Sensors"), "find-location-symbolic"
             )
-        if has("adb") and adb.available():
+        debugging = has("adb") and adb.available()
+        sleep = has("sleep-mode") and sleep_mode.available()
+        if debugging or sleep:
             self.view_stack.add_titled_with_icon(
-                DeveloperPage(self), "developer", _("Developer"), "applications-engineering-symbolic"
+                DeveloperPage(self, debugging=debugging, sleep=sleep), "developer",
+                _("Developer"), "applications-engineering-symbolic"
             )
         if other_page.has_options():
             self.view_stack.add_titled_with_icon(

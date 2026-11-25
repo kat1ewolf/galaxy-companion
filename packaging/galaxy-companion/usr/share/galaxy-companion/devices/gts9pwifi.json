@@ -24,7 +24,8 @@
     "charge-limit",
     "fast-charge",
     "sensors",
-    "adb"
+    "adb",
+    "sleep-mode"
   ],
   "port": {
     "name": "Ubuntu gts9pwifi port (from the gts9uwifi port)",
