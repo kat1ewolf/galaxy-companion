@@ -68,17 +68,26 @@ const PEN_MIN = 160;
 // edge of its own background.
 const PANEL_SLACK = 56;
 
+// St.BoxLayout lost `vertical` in GNOME 49+ for `orientation`; GNOME 46 has
+// only `vertical`.
+function setVertical(box, vertical) {
+    if ('orientation' in box)
+        box.orientation = vertical ? Clutter.Orientation.VERTICAL : Clutter.Orientation.HORIZONTAL;
+    else
+        box.vertical = vertical;
+}
+
 const SPenDockPopup = GObject.registerClass({
     Signals: {'dismissed': {}},
 }, class SPenDockPopup extends St.BoxLayout {
     constructor() {
         super({
             style_class: 'spen-dock-popup',
-            vertical: true,
             reactive: true,
             track_hover: false,
             can_focus: false,
         });
+        setVertical(this, true);
 
         this.set_pivot_point(0.5, 0.5);
 
@@ -94,10 +103,10 @@ const SPenDockPopup = GObject.registerClass({
 
         this._charge = new St.BoxLayout({
             style_class: 'spen-dock-charge',
-            vertical: false,
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
         });
+        setVertical(this._charge, false);
         this._percent = new St.Label({
             style_class: 'spen-dock-percent',
             y_align: Clutter.ActorAlign.CENTER,
@@ -148,7 +157,7 @@ const SPenDockPopup = GObject.registerClass({
     // from the edge -- and the text never turns, so it always reads.
     setEdge(edge, available) {
         const sideways = edge === 'east' || edge === 'west';
-        this.vertical = !sideways;
+        setVertical(this, !sideways);
 
         // As long as asked for, or as long as the screen allows along the axis
         // the pen actually lies on.
