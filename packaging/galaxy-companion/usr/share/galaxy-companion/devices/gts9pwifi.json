@@ -48,6 +48,10 @@
   "flashlight": {
     "led": "white:flash"
   },
+  "fingerprint": {
+    "sensor_rect": [798, 2583, 156, 155],
+    "hbm": "/sys/class/backlight/ae94000.dsi.0/fod_mode"
+  },
   "dual_boot": {
     "partitions": [
       {

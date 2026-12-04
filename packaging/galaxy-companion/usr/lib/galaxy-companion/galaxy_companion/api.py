@@ -12,6 +12,9 @@ Nothing here needs root: changes that do (the charge limit, fast charging)
 run the existing helper through pkexec, so polkit asks the user exactly as
 it does for the Galaxy Companion window.
 """
+import os
+import time
+
 from gi.repository import Gio, GLib
 
 from . import charge_limit
@@ -43,6 +46,9 @@ class Interface:
 
     def call(self, method, params, invocation):
         invocation.return_dbus_error(ERROR + "InvalidArgument", f"no method {method}")
+
+    def set_property(self, name, value):
+        return False
 
     def get(self, name):
         signature, value = self.values()[name]
@@ -266,7 +272,269 @@ class Pen1(Interface):
         self._signal(self.NAME, "Button", GLib.Variant("(s)", (gesture,)))
 
 
-INTERFACES = (Device1, Flashlight1, Battery1, Pen1)
+class FingerprintTarget1(Interface):
+    """The under-display reader's target, for any desktop.
+
+    Underneath stays the protocol the GNOME overlay already speaks: the EL721
+    driver (fprintd, root) writes `active`, `light` and `last-release` in its
+    runtime directory and raises the panel's global high brightness only after
+    the root broker (io.github.agcarbajo.Gts9uFingerprintUI, system bus) has
+    been told the darkening frame is on screen.  The broker accepts one client
+    at a time and only the active session's user, so this service talks to it
+    only for an integration that claimed the target here (the fallback
+    overlay, or another desktop's); GNOME's own overlay talks to it directly
+    and just claims the target so that nothing else draws.
+    """
+
+    NAME = PREFIX + "FingerprintTarget1"
+    XML = """
+  <interface name="io.github.agcarbajo.GalaxyCompanion.FingerprintTarget1">
+    <property name="Available" type="b" access="read"/>
+    <property name="SensorRect" type="(iiii)" access="read"/>
+    <property name="Active" type="b" access="read"/>
+    <property name="Illuminated" type="b" access="read"/>
+    <property name="Owner" type="s" access="read"/>
+    <property name="FallbackEnabled" type="b" access="readwrite"/>
+    <method name="ClaimTarget"><arg name="integration" type="s" direction="in"/></method>
+    <method name="ReleaseTarget"/>
+    <method name="SetTargetVisible"><arg name="visible" type="b" direction="in"/></method>
+    <method name="Presented"><arg name="token" type="t" direction="in"/></method>
+    <signal name="LightRequested"><arg name="token" type="t"/></signal>
+    <signal name="LightReleased"/>
+  </interface>"""
+
+    RUN = "/run/gts9u-fingerprint"
+    BROKER = "io.github.agcarbajo.Gts9uFingerprintUI"
+    BROKER_PATH = "/io/github/agcarbajo/Gts9uFingerprintUI"
+    FALLBACK = "/usr/libexec/galaxy-companion-fingerprint-overlay"
+    SETTINGS_KEY = "fingerprint-target-fallback"
+    POLL_MS = 40
+    PULSE_US = 500_000
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.owner = ""            # integration name
+        self.owner_sender = None   # its unique bus name
+        self.owner_watch = 0
+        self.visible = False
+        self.last_pulse = 0
+        self.light_token = 0
+        self.release_token = 0
+        self.poll_id = 0
+        self.fallback = None
+        self.connection = None
+        profile = device.current()
+        self.config = getattr(profile, "fingerprint", None) or {}
+        self.settings = None
+        source = Gio.SettingsSchemaSource.get_default()
+        schema = source.lookup("io.github.agcarbajo.GalaxyCompanion", True) if source else None
+        if schema is not None and schema.has_key(self.SETTINGS_KEY):
+            self.settings = Gio.Settings.new("io.github.agcarbajo.GalaxyCompanion")
+
+    # -- reading the driver's state ---------------------------------------------
+
+    def _available(self):
+        return device.current().has("fingerprint")
+
+    @staticmethod
+    def _now_us():
+        return time.monotonic_ns() // 1000
+
+    def _read(self, name):
+        try:
+            with open(os.path.join(self.RUN, name), encoding="ascii") as handle:
+                return handle.read()
+        except (OSError, UnicodeError):
+            return ""
+
+    @staticmethod
+    def _token(text, word, now):
+        parts = text.split()
+        if len(parts) != 2 or parts[0] != word or not parts[1].isdigit():
+            return 0
+        token = int(parts[1])
+        return token if 0 < token <= now and now - token < 1_000_000 else 0
+
+    def _hbm(self):
+        path = self.config.get("hbm", "/sys/class/backlight/ae94000.dsi.0/fod_mode")
+        try:
+            with open(path, encoding="ascii") as handle:
+                return handle.read().strip() not in ("", "0")
+        except OSError:
+            return False
+
+    def _active(self, now, hbm):
+        parts = self._read("active").split()
+        if len(parts) == 2 and parts[0] == "active" and parts[1].isdigit():
+            expires = int(parts[1])
+            if now < expires <= now + 3_000_000:
+                return True
+        return hbm
+
+    def _fallback_enabled(self):
+        return self.settings.get_boolean(self.SETTINGS_KEY) if self.settings else True
+
+    def values(self):
+        rect = tuple(self.config.get("sensor_rect", (0, 0, 0, 0)))
+        if not self._available():
+            return {"Available": ("b", False), "SensorRect": ("(iiii)", (0, 0, 0, 0)),
+                    "Active": ("b", False), "Illuminated": ("b", False),
+                    "Owner": ("s", self.owner), "FallbackEnabled": ("b", self._fallback_enabled())}
+        now = self._now_us()
+        hbm = self._hbm()
+        return {
+            "Available": ("b", True),
+            "SensorRect": ("(iiii)", rect),
+            "Active": ("b", self._active(now, hbm)),
+            "Illuminated": ("b", hbm),
+            "Owner": ("s", self.owner),
+            "FallbackEnabled": ("b", self._fallback_enabled()),
+        }
+
+    def refresh(self):
+        # Fast polling only while fprintd has its runtime directory: that is
+        # when a capture can happen, and the handshake has a one-second limit.
+        if self._available() and os.path.isdir(self.RUN):
+            if not self.poll_id:
+                self.poll_id = GLib.timeout_add(self.POLL_MS, self._poll)
+        self._tick()
+
+    def _poll(self):
+        if not os.path.isdir(self.RUN):
+            self.poll_id = 0
+            self._tick()
+            return GLib.SOURCE_REMOVE
+        self._tick()
+        return GLib.SOURCE_CONTINUE
+
+    def _tick(self):
+        super().refresh()
+        if not self._available():
+            return
+        now = self._now_us()
+        token = self._token(self._read("light"), "prepare", now)
+        if token and token != self.light_token:
+            self.light_token = token
+            self._signal(self.NAME, "LightRequested", GLib.Variant("(t)", (token,)))
+        release = self._token(self._read("last-release"), "release", now)
+        if release and release != self.release_token:
+            self.release_token = release
+            self._signal(self.NAME, "LightReleased", None)
+        if self.owner and self.visible and now - self.last_pulse >= self.PULSE_US:
+            self._pulse(True)
+        active = self._last.get("Active", ("b", False))[1]
+        if active and not self.owner and self._fallback_enabled():
+            self._start_fallback()
+
+    # -- the root broker --------------------------------------------------------
+
+    def _session_id(self):
+        """The user's graphical session: the one the broker accepts."""
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        reply = bus.call_sync("org.freedesktop.login1", "/org/freedesktop/login1",
+                              "org.freedesktop.login1.Manager", "GetUser",
+                              GLib.Variant("(u)", (os.getuid(),)), None,
+                              Gio.DBusCallFlags.NONE, 1000, None)
+        user_path = reply.unpack()[0]
+        display = bus.call_sync("org.freedesktop.login1", user_path,
+                                "org.freedesktop.DBus.Properties", "Get",
+                                GLib.Variant("(ss)", ("org.freedesktop.login1.User", "Display")),
+                                None, Gio.DBusCallFlags.NONE, 1000, None)
+        return display.unpack()[0][0]
+
+    def _broker(self, method, args, invocation=None):
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+            session = self._session_id()
+        except GLib.Error as error:
+            if invocation:
+                invocation.return_dbus_error(ERROR + "Failed", error.message)
+            return
+
+        def done(conn, result):
+            try:
+                conn.call_finish(result)
+                if invocation:
+                    invocation.return_value(None)
+            except GLib.Error as error:
+                if invocation:
+                    invocation.return_dbus_error(ERROR + "Failed", error.message)
+
+        bus.call(self.BROKER, self.BROKER_PATH, self.BROKER, method,
+                 GLib.Variant("(s" + args[0] + ")", (session, args[1])), None,
+                 Gio.DBusCallFlags.NONE, 1000, None, done)
+
+    def _pulse(self, available):
+        self.last_pulse = self._now_us()
+        self._broker("Pulse", ("b", available))
+
+    # -- integrations -----------------------------------------------------------
+
+    def _vanished(self, *_args):
+        self._release()
+
+    def _release(self):
+        if self.owner_watch:
+            Gio.bus_unwatch_name(self.owner_watch)
+            self.owner_watch = 0
+        if self.visible:
+            self.visible = False
+            self._pulse(False)
+        self.owner, self.owner_sender = "", None
+        super().refresh()
+
+    def _start_fallback(self):
+        if self.fallback is not None or not os.access(self.FALLBACK, os.X_OK):
+            return
+        try:
+            self.fallback = Gio.Subprocess.new([self.FALLBACK], Gio.SubprocessFlags.NONE)
+        except GLib.Error as error:
+            print(f"galaxy-companion-hardware: fingerprint fallback: {error.message}", flush=True)
+            return
+        self.fallback.wait_async(None, lambda *_a: setattr(self, "fallback", None))
+
+    def call(self, method, params, invocation):
+        sender = invocation.get_sender()
+        if not self._available():
+            self._not_available(invocation, "under-display fingerprint reader")
+            return
+        if method == "ClaimTarget":
+            integration = params.unpack()[0].strip() or "unnamed"
+            if self.owner and self.owner_sender != sender:
+                invocation.return_dbus_error(ERROR + "Busy", f"{self.owner} draws the target")
+                return
+            self.owner, self.owner_sender = integration, sender
+            if not self.owner_watch:
+                self.owner_watch = Gio.bus_watch_name_on_connection(
+                    invocation.get_connection(), sender, Gio.BusNameWatcherFlags.NONE,
+                    None, self._vanished)
+            invocation.return_value(None)
+            super().refresh()
+            return
+        if self.owner_sender != sender:
+            invocation.return_dbus_error(ERROR + "NotAuthorized", "claim the target first")
+            return
+        if method == "ReleaseTarget":
+            self._release()
+            invocation.return_value(None)
+        elif method == "SetTargetVisible":
+            self.visible = bool(params.unpack()[0])
+            self._pulse(self.visible)
+            invocation.return_value(None)
+        elif method == "Presented":
+            self._broker("Presented", ("t", params.unpack()[0]), invocation)
+        else:
+            super().call(method, params, invocation)
+
+    def set_property(self, name, value):
+        if name == "FallbackEnabled" and self.settings is not None:
+            self.settings.set_boolean(self.SETTINGS_KEY, value.unpack())
+            super().refresh()
+            return True
+        return False
+
+
+INTERFACES = (Device1, Flashlight1, Battery1, Pen1, FingerprintTarget1)
 
 
 class Api:
@@ -309,7 +577,7 @@ class Api:
                 lambda _c, _s, _p, _i, method, params, invocation, it=interface:
                     it.call(method, params, invocation),
                 lambda _c, _s, _p, _i, name, it=interface: it.get(name),
-                None,
+                lambda _c, _s, _p, _i, name, value, it=interface: it.set_property(name, value),
             ))
             interface.refresh()
 

@@ -1,7 +1,7 @@
 # Galaxy Companion D-Bus API
 
-**Status:** version 1, **draft**. The interfaces marked *exists* are in the
-code today. Those marked *planned* are the agreed design (see "Desktop
+**Status:** version 1. The interfaces marked *exists* are in the code
+(`api.py`, tested by `scripts/test-dbus-api.py`). Those marked *planned* are the agreed design (see "Desktop
 integrations" below). They are built in the order listed at the end, and this
 document changes with them.
 
@@ -55,7 +55,7 @@ properties move into the versioned interfaces below as those are added.
 | `KeyboardPresent`, `KeyboardModel`, `KeyboardName`, `RemappingAvailable`, `LastSpecialKey` | property | `b s s b s` | Keyboard cover |
 | `ButtonActionsAvailable`, `BluetoothAvailable`, `GestureAvailable`, `HapticsAvailable` | property | `b` | Feature availability |
 
-## io.github.agcarbajo.GalaxyCompanion.Device1 *(planned)*
+## io.github.agcarbajo.GalaxyCompanion.Device1 *(exists)*
 
 | Member | Kind | Signature | Meaning |
 |---|---|---|---|
@@ -64,7 +64,7 @@ properties move into the versioned interfaces below as those are added.
 | `Features` | property | `as` | The device profile's features (`spen`, `fingerprint`, `flashlight`, `charge-limit`, …) |
 | `ApiVersion` | property | `u` | `1` |
 
-## io.github.agcarbajo.GalaxyCompanion.Flashlight1 *(planned)*
+## io.github.agcarbajo.GalaxyCompanion.Flashlight1 *(exists)*
 
 The torch. Levels are on a 0–255 scale whatever the LED's own maximum; `0` is
 off.
@@ -77,7 +77,7 @@ off.
 | `SetLevel` | method | `u level →` | Light at `level`, or off with `0`; also stores it as `PreferredLevel` when non-zero |
 | `On` / `Off` / `Toggle` | method | `→` | Convenience |
 
-## io.github.agcarbajo.GalaxyCompanion.Battery1 *(planned)*
+## io.github.agcarbajo.GalaxyCompanion.Battery1 *(exists)*
 
 | Member | Kind | Signature | Meaning |
 |---|---|---|---|
@@ -92,18 +92,19 @@ off.
 
 Battery percentage, status and health are UPower's, not this API's.
 
-## io.github.agcarbajo.GalaxyCompanion.Pen1 *(planned)*
+## io.github.agcarbajo.GalaxyCompanion.Pen1 *(exists)*
 
 | Member | Kind | Signature | Meaning |
 |---|---|---|---|
 | `Available` | property | `b` | |
+| `State` | property | `s` | `docked`, `nearby` (remote connected), `paired`, `unpaired`, `unavailable` |
 | `Docked` | property | `b` | In the silo |
-| `DockEdge` | property | `s` | `top`, `bottom`, `left`, `right` of the screen as currently rotated, or `""` |
+| `TipDirection` | property | `s` | Which way the pen's tip points in the silo, relative to the panel's natural orientation: `left`, `right`, or `""`. Turning it into a screen edge depends on the desktop's rotation, so integrations do that |
 | `Battery` | property | `i` | Percent, `-1` unknown |
 | `Charging` | property | `b` | |
 | `RemoteConnected` | property | `b` | Bluetooth remote connected |
-| `DockChanged` | signal | `b docked, s edge` | Emitted on every insert/remove, so a popup can be shown at the right edge |
-| `Button` | signal | `s gesture` | `single-press`, `double-press`, `long-press`, `air-…`; emitted before the configured action runs |
+| `DockChanged` | signal | `b docked, s tip_direction` | Emitted on every insert/remove |
+| `Button` | signal | `s gesture` | `single-press`, `double-press`, `long-press`, `swipe-left`…, `circle-clockwise`…; emitted for every S Pen gesture, whatever action it is mapped to |
 
 ## io.github.agcarbajo.GalaxyCompanion.Haptics1 *(planned)*
 
@@ -113,7 +114,7 @@ Battery percentage, status and health are UPower's, not this API's.
 | `Vibrate` | method | `u duration_ms, u magnitude →` | As `Hardware.Vibrate` |
 | `KeyPress` | method | `→` | One on-screen-keyboard key press at the user's chosen strength |
 
-## io.github.agcarbajo.GalaxyCompanion.FingerprintTarget1 *(planned)*
+## io.github.agcarbajo.GalaxyCompanion.FingerprintTarget1 *(exists; fallback overlay planned)*
 
 The under-display reader needs something on screen: a target over the sensor,
 and while a capture runs the rest of the panel darkened (the panel's high
@@ -127,22 +128,24 @@ stay underneath, unchanged.
 |---|---|---|---|
 | `Available` | property | `b` | The device has an under-display reader |
 | `SensorRect` | property | `(iiii)` | The sensor in the internal panel's pixels, panel orientation: x, y, width, height |
-| `SensorRectMillimetres` | property | `(dddd)` | The same in millimetres, for scaled or rotated outputs |
 | `Active` | property | `b` | A verify or enrolment is running: show the target |
 | `Illuminated` | property | `b` | The panel is in high brightness: keep the rest darkened |
+| `SetTargetVisible` | method | `b visible →` | The claiming integration's target is (not) on screen. The service then holds the broker's availability lease for it (renewed every 0.5 s) |
 | `LightRequested` | signal | `t token` | Capture is about to start: darken everything but the target, and once that frame is **on screen** call `Presented(token)` |
 | `LightReleased` | signal | `→` | High brightness is ending: start restoring the screen |
 | `Presented` | method | `t token →` | The darkening frame for `token` has been presented; forwarded to the broker |
-| `ClaimTarget` | method | `s integration →` | An integration takes the drawing role; fails with `Busy` if another holds it |
+| `ClaimTarget` | method | `s integration →` | An integration takes the drawing role; fails with `Busy` if another connection holds it. The claim ends with `ReleaseTarget` or when the caller leaves the bus |
 | `ReleaseTarget` | method | `→` | |
 | `Owner` | property | `s` | The integration drawing now (`gnome-shell`, `fallback`, …) or `""` |
 | `FallbackEnabled` | property, read/write | `b` | Whether the generic overlay may draw when no integration claims the target (Galaxy Companion setting; default on) |
 
 ### Who draws the target
 
-1. A desktop integration that can draw it calls `ClaimTarget` and keeps the
-   bus name `io.github.agcarbajo.GalaxyCompanion.FingerprintTarget` while it
-   runs. On GNOME this is the Shell extension.
+1. A desktop integration that can draw it calls `ClaimTarget` (and again
+   whenever the service restarts). On GNOME this is the Shell extension.
+   Because it already speaks to the broker itself, it only claims, and never
+   calls `SetTargetVisible` or `Presented` here. At the greeter, where there is
+   no session service, it draws without claiming.
 2. If nobody owns that name when `Active` becomes true and `FallbackEnabled` is
    true, the service starts the generic overlay (`galaxy-companion-fingerprint-overlay`:
    GTK 4 with `gtk4-layer-shell`, presentation feedback via `wp_presentation`).
@@ -151,8 +154,12 @@ stay underneath, unchanged.
    drawn. Fingerprint authentication still works in principle, but the user
    sees no target, and captures may be dim.
 
-An integration that loses its bus name (crash, logout) releases its claim
-automatically.
+An integration that leaves the bus (crash, logout) loses its claim
+automatically. Only the claiming connection may call `SetTargetVisible`,
+`Presented` and `ReleaseTarget`; others get `NotAuthorized`.
+
+Profiles carry the geometry: `"fingerprint": {"sensor_rect": [x, y, w, h],
+"hbm": "<sysfs attribute>"}`.
 
 ### Timing rules
 

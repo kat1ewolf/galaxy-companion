@@ -169,5 +169,72 @@ class ApiTests(unittest.TestCase):
             self.api.refresh()
 
 
+    def test_fingerprint_target(self):
+        fp = self.api.interfaces[P + "FingerprintTarget1"]
+        run = Path(self.temp.name) / "fp-run"
+        run.mkdir(exist_ok=True)
+        hbm = Path(self.temp.name) / "fod_mode"
+        hbm.write_text("0\n")
+        fp.RUN = str(run)
+        fp.config = dict(fp.config, hbm=str(hbm))
+        fp._pulse = lambda available: None      # no root broker on this bus
+        fp.FALLBACK = "/nonexistent"
+        self.assertEqual(self.prop("FingerprintTarget1", "SensorRect"), (798, 2583, 156, 155))
+        self.assertFalse(self.prop("FingerprintTarget1", "Active"))
+
+        signals = []
+        sub = self.client.signal_subscribe(
+            NAME, P + "FingerprintTarget1", None, PATH, None, Gio.DBusSignalFlags.NONE,
+            lambda c, sender, path, iface, member, params: signals.append((member, params.unpack())))
+        try:
+            with self.assertRaises(GLib.Error) as raised:
+                self.call("FingerprintTarget1", "SetTargetVisible", GLib.Variant("(b)", (True,)))
+            self.assertIn("NotAuthorized", raised.exception.message)
+            self.call("FingerprintTarget1", "ClaimTarget", GLib.Variant("(s)", ("test",)))
+            self.assertEqual(self.prop("FingerprintTarget1", "Owner"), "test")
+
+            # Another connection cannot take it.
+            other = Gio.DBusConnection.new_for_address_sync(
+                self.bus.get_bus_address(),
+                Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+                None, None)
+            done = []
+            other.call(NAME, PATH, P + "FingerprintTarget1", "ClaimTarget", GLib.Variant("(s)", ("x",)),
+                       None, Gio.DBusCallFlags.NONE, 5000, None,
+                       lambda c, r: done.append(self._result(c, r)))
+            self.wait_for(done, lambda: done)
+            self.assertIn("Busy", done[0])
+            other.close_sync(None)
+
+            import time
+            now = time.monotonic_ns() // 1000
+            (run / "active").write_text(f"active {now + 2_000_000}\n")
+            (run / "light").write_text(f"prepare {now}\n")
+            fp.refresh()
+            self.wait_for(signals, lambda: any(m == "LightRequested" for m, _ in signals))
+            self.assertIn(("LightRequested", (now,)), signals)
+            self.assertTrue(self.prop("FingerprintTarget1", "Active"))
+            hbm.write_text("1\n")
+            fp.refresh()
+            self.assertTrue(self.prop("FingerprintTarget1", "Illuminated"))
+
+            self.call("FingerprintTarget1", "ReleaseTarget")
+            self.assertEqual(self.prop("FingerprintTarget1", "Owner"), "")
+        finally:
+            self.client.signal_unsubscribe(sub)
+            for name in ("active", "light"):
+                (run / name).unlink(missing_ok=True)
+            hbm.write_text("0\n")
+            fp.refresh()
+
+    @staticmethod
+    def _result(conn, res):
+        try:
+            conn.call_finish(res)
+            return "ok"
+        except GLib.Error as error:
+            return error.message
+
+
 if __name__ == "__main__":
     unittest.main()

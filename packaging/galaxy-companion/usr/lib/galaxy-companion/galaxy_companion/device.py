@@ -81,6 +81,9 @@ class Device:
     keyboard_cover: dict = field(default_factory=dict)
     haptics: dict = field(default_factory=dict)
     flashlight: dict = field(default_factory=dict)
+    # Under-display reader: sensor_rect [x, y, w, h] in the panel's pixels
+    # (natural orientation), hbm the panel's high-brightness attribute.
+    fingerprint: dict = field(default_factory=dict)
     boot_partitions: tuple = ()
     dual_boot: dict = field(default_factory=dict)
     updates: dict = field(default_factory=dict)
@@ -230,6 +233,7 @@ def build(data, compatible=(), model="", detected=frozenset()):
         keyboard_cover=data.get("keyboard_cover", {}),
         haptics=data.get("haptics", {}),
         flashlight=data.get("flashlight", {}),
+        fingerprint=data.get("fingerprint", {}),
         boot_partitions=boot_partitions(data),
         dual_boot=data.get("dual_boot", {}),
         updates=data.get("updates", {}),

@@ -49,6 +49,9 @@
     <key name="ignore-finger-while-hovering" type="b"><default>true</default></key>
     <key name="disable-digitizer-when-docked" type="b"><default>false</default></key>
     <key name="pen-dock-popup" type="b"><default>true</default></key>
+    <!-- Draw the fingerprint target with the generic overlay when no desktop
+         integration does (docs/dbus-api.md, FingerprintTarget1). -->
+    <key name="fingerprint-target-fallback" type="b"><default>true</default></key>
     <key name="spen-remote-enabled" type="b"><default>true</default></key>
     <key name="spen-remote-mode" type="s"><default>'gestures'</default></key>
     <key name="pointer-sensitivity" type="i"><default>100</default></key>
