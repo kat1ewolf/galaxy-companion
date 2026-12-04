@@ -34,7 +34,8 @@ def main(argv):
     if mode not in ALLOWED or mode not in supported():
         print(f"This device cannot restart into {mode or 'that mode'}.", file=sys.stderr)
         return 2
-    return subprocess.run(["systemctl", "reboot", mode], check=False).returncode
+    # systemd 262 dropped "systemctl reboot ARG"; the option works on older ones too.
+    return subprocess.run(["systemctl", "reboot", f"--reboot-argument={mode}"], check=False).returncode
 
 
 if __name__ == "__main__":
