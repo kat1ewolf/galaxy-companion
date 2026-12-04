@@ -2,10 +2,11 @@
 //
 // A quick settings entry that restarts the device into the other system.
 //
-// It owns no logic of its own: the same two libexec helpers the Galaxy Companion
-// window uses do the reading and the writing, behind the same polkit rules.
-// So the toggle cannot do anything the app cannot, and the password prompt
-// that polkit raises is the confirmation step.
+// It owns no logic of its own: Galaxy Companion's service reads and switches
+// the boot set through its DualBoot1 interface (docs/dbus-api.md), with the
+// same helpers and polkit rules as the Galaxy Companion window. So the toggle
+// cannot do anything the app cannot, and the password prompt that polkit
+// raises is the confirmation step.
 
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
@@ -15,14 +16,9 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {QuickToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 
-const STATUS_HELPER = '/usr/libexec/galaxy-companion-boot-status';
-const SWITCH_HELPER = '/usr/libexec/galaxy-companion-boot-switch';
-
-// GJS does not hand out promises for async GIO methods until they are
-// promisified.  Without this, `await proc.communicate_utf8_async(null, null)`
-// throws "At least 3 arguments required, but only 2 passed", the refresh dies,
-// and the toggle stays hidden forever with no visible symptom.
-Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
+const BUS_NAME = 'io.github.agcarbajo.GalaxyCompanion.Hardware';
+const OBJECT_PATH = '/io/github/agcarbajo/GalaxyCompanion/Hardware';
+const DUALBOOT = 'io.github.agcarbajo.GalaxyCompanion.DualBoot1';
 
 // The same built-in catalogue the app uses, for the same reason: shipping .mo
 // files for three visible strings is more machinery than it is worth, and this
@@ -91,64 +87,81 @@ class DualBootToggle extends QuickToggle {
 
         this._target = null;
         this._busy = false;
+        this._proxy = null;
         this.visible = false;
 
         this.connect('clicked', () => this._switch());
-        this._refresh();
+        this._destroyed = false;
+        this.connect('destroy', () => {
+            this._destroyed = true;
+            if (this._proxy && this._changedId)
+                this._proxy.disconnect(this._changedId);
+            if (this._proxy && this._ownerId)
+                this._proxy.disconnect(this._ownerId);
+            this._proxy = null;
+        });
+        Gio.DBusProxy.new_for_bus(
+            Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, null,
+            BUS_NAME, OBJECT_PATH, DUALBOOT, null, (_source, result) => {
+                if (this._destroyed)     // disabled before the bus answered
+                    return;
+                try {
+                    this._proxy = Gio.DBusProxy.new_for_bus_finish(result);
+                } catch (error) {
+                    console.log(`dualboot: no toggle: ${error.message}`);
+                    return;
+                }
+                this._changedId = this._proxy.connect('g-properties-changed', () => this._sync());
+                // The service restarting: its properties come back with it.
+                this._ownerId = this._proxy.connect('notify::g-name-owner', () => this._sync());
+                this._sync();
+            });
     }
 
-    async _run(argv, cancellable = null) {
-        const proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
-        // Promisified, this resolves to [stdout, stderr] — verified on the
-        // tablet rather than assumed, because reading the wrong element gives
-        // an empty string and looks exactly like a command that printed
-        // nothing.
-        const [stdout] = await proc.communicate_utf8_async(null, cancellable);
-        return {ok: proc.get_successful(), stdout: stdout ?? ''};
+    _property(name, fallback) {
+        return this._proxy?.get_cached_property(name)?.deepUnpack() ?? fallback;
     }
 
-    async _refresh() {
-        try {
-            const {ok, stdout} = await this._run(['pkexec', STATUS_HELPER]);
-            if (!ok)
-                return;
-
-            const status = JSON.parse(stdout);
-            const others = (status.sets ?? []).filter(s => s.id !== status.current && s.complete);
-
-            // With one system there is nothing to switch to, so the toggle
-            // stays out of the menu entirely rather than sitting there dead.
-            if (others.length === 0) {
-                this.visible = false;
-                this._target = null;
-                return;
-            }
-
-            this._target = others[0];
-            this.subtitle = this._target.label;
-            this.visible = true;
-        } catch (error) {
-            logError(error, 'dualboot: could not read the current system');
+    _sync() {
+        // The service reads the boot set once the session may (polkit) and
+        // announces it; until then, and with one system, there is nothing to
+        // switch to, so the toggle stays out of the menu rather than sitting
+        // there dead.
+        const next = this._property('Next', '');
+        const others = this._property('Systems', [])
+            .filter(([id, _label, _kind, complete]) => complete && id !== next);
+        if (!this._property('Available', false) || others.length === 0) {
+            this.visible = false;
+            this._target = null;
+            return;
         }
+        const [id, label] = others[0];
+        this._target = {id, label};
+        this.subtitle = label;
+        this.visible = true;
     }
 
-    async _switch() {
-        if (this._busy || !this._target)
+    _switch() {
+        if (this._busy || !this._target || !this._proxy)
             return;
         this._busy = true;
         this.checked = true;
-
-        try {
-            Main.notify(_('Dual boot'), _('Writing the boot partitions…'));
-            const {ok} = await this._run(['pkexec', SWITCH_HELPER, this._target.id, '--reboot']);
-            if (!ok)
-                Main.notifyError(_('Dual boot'), _('The system was not changed.'));
-        } catch (error) {
-            logError(error, 'dualboot: switch failed');
-        } finally {
-            this._busy = false;
-            this.checked = false;
-        }
+        Main.notify(_('Dual boot'), _('Writing the boot partitions…'));
+        // No timeout: the password prompt waits for the user, and writing
+        // the partitions takes a while.
+        this._proxy.call('SwitchTo', new GLib.Variant('(sb)', [this._target.id, true]),
+            Gio.DBusCallFlags.NONE, GLib.MAXINT32, null, (proxy, result) => {
+                try {
+                    proxy.call_finish(result);
+                } catch (error) {
+                    console.log(`dualboot: switch failed: ${error.message}`);
+                    Main.notifyError(_('Dual boot'), _('The system was not changed.'));
+                }
+                if (this._destroyed)
+                    return;
+                this._busy = false;
+                this.checked = false;
+            });
     }
 });
 

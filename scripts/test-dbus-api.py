@@ -31,8 +31,10 @@ class ApiTests(unittest.TestCase):
         os.environ["GALAXY_COMPANION_LEDS"] = cls.temp.name
         os.environ["GALAXY_COMPANION_DEVICE"] = "gts9pwifi"
         os.environ["GSETTINGS_BACKEND"] = "memory"
+        display = {key: os.environ[key] for key in ("DISPLAY", "WAYLAND_DISPLAY") if key in os.environ}
         cls.bus = Gio.TestDBus.new(Gio.TestDBusFlags.NONE)
         cls.bus.up()
+        os.environ.update(display)    # up() unsets them; the page test wants GTK
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = cls.bus.get_bus_address()
         from galaxy_companion import api
         cls.api_module = api
@@ -115,6 +117,62 @@ class ApiTests(unittest.TestCase):
         with self.assertRaises(GLib.Error) as raised:
             self.call("Flashlight1", "SetLevel", GLib.Variant("(u)", (300,)))
         self.assertIn("InvalidArgument", raised.exception.message)
+
+    def wait(self, condition, seconds=2):
+        deadline = GLib.get_monotonic_time() + seconds * 1_000_000
+        while not condition() and GLib.get_monotonic_time() < deadline:
+            GLib.MainContext.default().iteration(False)
+        return condition()
+
+    def test_app_client(self):
+        """The window's ApiInterface: cached values, change notices, errors."""
+        from galaxy_companion.hardware import ApiInterface
+        flash = ApiInterface("Flashlight1", self.client)
+        self.assertTrue(flash.connected)
+        changes = []
+        flash.connect("changed", lambda *_a: changes.append(flash.get("Level")))
+        replies = []
+        flash.call("SetLevel", GLib.Variant("(u)", (33,)), replies.append)
+        self.assertTrue(self.wait(lambda: replies and 33 in changes), (replies, changes))
+        self.assertEqual(replies, [None])
+        flash.call("SetLevel", GLib.Variant("(u)", (999,)), replies.append)
+        self.assertTrue(self.wait(lambda: len(replies) == 2))
+        self.assertIn("level is 0-255", replies[1])
+        flash.call("Off")
+        self.assertTrue(self.wait(lambda: flash.get("Level") == 0))
+        absent = ApiInterface("Flashlight1", self.client)
+        absent.proxy = None
+        self.assertFalse(absent.connected)
+        self.assertEqual(absent.get("Level", 7), 7)
+        absent.call("Off", None, replies.append)
+        self.assertIn("not running", replies[-1])
+
+    def test_flashlight_page_follows_the_service(self):
+        """The window's page changes the LED through Flashlight1 and shows
+        changes made by anyone else."""
+        try:
+            gi.require_version("Adw", "1")
+            from gi.repository import Adw
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+            if not Gtk.init_check():
+                raise ImportError
+            Adw.init()
+        except (ImportError, ValueError):
+            self.skipTest("no display for GTK")
+        from galaxy_companion.flashlight_page import FlashlightPage
+        from galaxy_companion.hardware import ApiInterface
+        page = FlashlightPage(ApiInterface("Flashlight1", self.client))
+        self.assertFalse(page.switch.get_active())
+        page.scale.set_value(50)
+        page.switch.set_active(True)
+        self.assertTrue(self.wait(lambda: (self.led / "brightness").read_text().strip() == "50"))
+        self.call("Flashlight1", "Off")          # a tile, say
+        self.assertTrue(self.wait(lambda: not page.switch.get_active()))
+        page._local_change = 0
+        self.call("Flashlight1", "SetLevel", GLib.Variant("(u)", (120,)))
+        self.assertTrue(self.wait(lambda: page.switch.get_active() and page.scale.get_value() == 120))
+        self.call("Flashlight1", "Off")
 
     def test_changes_are_signalled(self):
         seen = []

@@ -10,6 +10,7 @@ from gi.repository import Adw, Gio, GLib, Gtk
 from . import battery_info
 from . import charge_limit
 from . import fast_charge
+from .hardware import ApiInterface
 from .i18n import _
 from .other_page import CHARGE_HELPER, ChargeLimitGroup
 
@@ -38,6 +39,11 @@ class BatteryPage(Adw.PreferencesPage):
         self.set_margin_bottom(18)
         self._timer = 0
         self._fast_applying = False
+        self._fast_pending = False
+        # Changes go through the service's Battery1 interface
+        # (docs/dbus-api.md); without the service, through the helper.
+        self.api = ApiInterface("Battery1")
+        self.api.connect("changed", lambda *_args: self._fast_sync())
         self.upower = None
         try:
             self.upower = Gio.DBusProxy.new_for_bus_sync(
@@ -49,6 +55,7 @@ class BatteryPage(Adw.PreferencesPage):
         self.add(self._charging_group())
         if charge_limit.available():
             self.limit_group = ChargeLimitGroup(
+                api=self.api,
                 title=_("Battery protection"),
                 description=_("Stopping before a full charge makes the battery last longer, "
                               "which helps a tablet that stays plugged in most of the time. "
@@ -278,8 +285,25 @@ class BatteryPage(Adw.PreferencesPage):
 
     # -- fast charging -------------------------------------------------------
 
+    def _fast_enabled(self):
+        if self.api.connected and self.api.get("FastChargeAvailable", False):
+            return self.api.get("FastCharge", False)
+        return fast_charge.enabled()
+
+    def _fast_sync(self):
+        if self.fast_row is None or self._fast_pending:
+            return
+        self._fast_applying = True
+        self.fast_row.set_active(self._fast_enabled())
+        self._fast_applying = False
+
     def _fast_changed(self, row, _param):
         if self._fast_applying:
+            return
+        if self.api.connected:
+            self._fast_pending = True
+            self.api.call("SetFastCharge", GLib.Variant("(b)", (row.get_active(),)),
+                          self._fast_api_applied)
             return
         try:
             process = Gio.Subprocess.new(
@@ -298,8 +322,14 @@ class BatteryPage(Adw.PreferencesPage):
             return
         self.refresh()
 
+    def _fast_api_applied(self, error):
+        self._fast_pending = False
+        if error:
+            self._fast_restore()
+        else:
+            self._fast_sync()
+            self.refresh()
+
     def _fast_restore(self):
-        self._fast_applying = True
-        self.fast_row.set_active(fast_charge.enabled())
-        self._fast_applying = False
+        self._fast_sync()
         self.fast_state.set_label(_("Couldn't change it"))

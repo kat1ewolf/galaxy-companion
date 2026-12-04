@@ -203,19 +203,24 @@ Profiles carry the geometry: `"fingerprint": {"sensor_rect": [x, y, w, h],
 
 Done (version 1): `Device1`, `Flashlight1`, `Battery1`, `Pen1`,
 `FingerprintTarget1`, `Haptics1`, `DualBoot1`, all tested on a private bus
-(`scripts/test-dbus-api.py`). The GNOME S Pen dock and the flashlight tile use
-`Pen1` and `Flashlight1`; the GNOME fingerprint overlay claims the target. The
+(`scripts/test-dbus-api.py`). The GNOME S Pen dock, the flashlight tile and the dual-boot
+tile use `Pen1`, `Flashlight1` and `DualBoot1`; the GNOME fingerprint overlay claims the target. The
 generic overlay's geometry and handshake are tested without a compositor
 (`scripts/test-fingerprint-overlay.py`); it has not yet run on a layer-shell
 desktop.
 
+The Galaxy Companion window is a client too (`hardware.ApiInterface`): its
+Flashlight page and its charge-limit and fast-charging switches go through
+`Flashlight1` and `Battery1`, and follow changes other programs make. Without
+the service they fall back to their own modules. The window's Dualboot page
+still reads the boot status itself, because it shows more than `DualBoot1`
+does (storage use, the password setting).
+
 Next:
-- Move the Galaxy Companion window onto the API: it still uses the same
-  modules directly, with the same effect.
-- Move the GNOME dual-boot tile onto `DualBoot1` (switching through the
-  service still has to be tried on the tablet). The on-screen keyboard
-  haptics extension stays on its own low-latency system service
-  (`KeyboardFeedback`), which also works at the lock screen.
+- Try switching through `DualBoot1` on the tablet (the dual-boot tile now
+  does it). The on-screen keyboard haptics extension stays on its own
+  low-latency system service (`KeyboardFeedback`), which also works at the
+  lock screen.
 - Retire the old `Hardware` properties once nothing reads them.
 - Run the generic overlay on Hyprland and check the output rotation and the
   timing.

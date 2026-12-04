@@ -55,7 +55,7 @@ class BuildInfoTests(unittest.TestCase):
              patch.object(summary, '_', side_effect=lambda text:text):
             result = dict(summary.rows())
         self.assertEqual(result['Port version'], 'v1.2.0')
-        self.assertEqual(result['Ubuntu'], 'Ubuntu 24.04.5 LTS')
+        self.assertEqual(result['Operating system'], 'Ubuntu 24.04.5 LTS')
         self.assertEqual(result['RAM'], '12.0 GiB usable')
         self.assertEqual(result['Uptime'], '1 d · 1 h · 1 min')
         self.assertIn('SM8550', result['Processor'])
@@ -64,7 +64,8 @@ class BuildInfoTests(unittest.TestCase):
     def test_missing_system_data_and_escaped_markup(self):
         with patch.object(summary, 'read', return_value=''), patch.object(summary.update_bundle, 'current', return_value={}):
             result = summary.rows()
-        self.assertEqual(len(result), 6)
+        # No port version without an installed update ZIP: the other five.
+        self.assertEqual(len(result), 5)
         value = summary.markup([('Title', '<fake>&')])
         self.assertIn('&lt;fake&gt;&amp;', value)
         self.assertTrue(Pango.parse_markup(value, -1, '\0')[0])
@@ -72,13 +73,15 @@ class BuildInfoTests(unittest.TestCase):
     def test_installed_notes_do_not_require_retained_assets(self):
         import io, json
         stream = io.BytesIO(json.dumps({'tag_name':'v1.2.0', 'body':'## Installed\n<!-- marker -->\n**Fix**', 'assets':[]}).encode())
-        with patch.object(bundle, 'request', return_value=stream) as request:
+        with patch.object(bundle, 'supported', return_value=True), \
+             patch.object(bundle, 'request', return_value=stream) as request:
             self.assertEqual(bundle.release_notes('v1.2.0'), '## Installed\n\n**Fix**')
             self.assertTrue(request.call_args.args[0].endswith('/tags/v1.2.0'))
 
     def test_installed_notes_reject_different_tag(self):
         import io, json
-        with patch.object(bundle, 'request', return_value=io.BytesIO(json.dumps({'tag_name':'v9.0.0'}).encode())):
+        with patch.object(bundle, 'supported', return_value=True), \
+             patch.object(bundle, 'request', return_value=io.BytesIO(json.dumps({'tag_name':'v9.0.0'}).encode())):
             with self.assertRaises(ValueError):
                 bundle.release_notes('v1.2.0')
 

@@ -98,3 +98,63 @@ class HardwareClient(GObject.Object):
             None,
             None,
         )
+
+
+API_PREFIX = "io.github.agcarbajo.GalaxyCompanion."
+
+
+class ApiInterface(GObject.Object):
+    """One versioned interface of the service (docs/dbus-api.md).
+
+    `changed` fires when the service announces new property values.
+    `connected` is False while the service is not running: the pages then
+    read and change the hardware through their own modules, as before.
+    """
+
+    __gsignals__ = {"changed": (GObject.SignalFlags.RUN_FIRST, None, ())}
+
+    def __init__(self, name, connection=None):
+        super().__init__()
+        self.name = API_PREFIX + name
+        try:
+            connection = connection or Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            self.proxy = Gio.DBusProxy.new_sync(
+                connection, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None,
+                BUS_NAME, OBJECT_PATH, self.name, None)
+        except GLib.Error:
+            self.proxy = None
+            return
+        self.proxy.connect("g-properties-changed", lambda *_args: self.emit("changed"))
+        self.proxy.connect("notify::g-name-owner", lambda *_args: self.emit("changed"))
+
+    @property
+    def connected(self):
+        return self.proxy is not None and self.proxy.get_name_owner() is not None
+
+    def get(self, name, default=None):
+        if not self.connected:
+            return default
+        value = self.proxy.get_cached_property(name)
+        return value.unpack() if value is not None else default
+
+    def call(self, method, args=None, done=None, timeout_ms=120_000):
+        """Calls `method`; done(error message or None) when it returns.
+
+        The long default timeout leaves room for a polkit password prompt.
+        """
+        if not self.connected:
+            if done:
+                done("the Galaxy Companion service is not running")
+            return
+
+        def finished(proxy, result):
+            try:
+                proxy.call_finish(result)
+                error = None
+            except GLib.Error as failure:
+                Gio.DBusError.strip_remote_error(failure)
+                error = failure.message
+            if done:
+                done(error)
+
+        self.proxy.call(method, args, Gio.DBusCallFlags.NONE, timeout_ms, None, finished)
