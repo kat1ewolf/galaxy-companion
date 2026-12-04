@@ -2,10 +2,11 @@
 //
 // A quick settings toggle for the device's torch, with a brightness slider.
 //
-// Galaxy Companion's helper does the switching, as for button actions; it
-// also says which LED the device profile names, so nothing here is tied to a
-// device. Without a torch the helper fails and no toggle is added. (Started
-// from the Galaxy Tab S9 Ultra port's own flashlight extension.)
+// Galaxy Companion's service does the switching (its Flashlight1 interface,
+// docs/dbus-api.md), as for button actions, and knows which LED the device
+// profile names, so nothing here is tied to a device.  Without a torch the
+// interface says so and no toggle is added.  (Started from the Galaxy Tab S9
+// Ultra port's own flashlight extension.)
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -18,8 +19,6 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as QuickSettings from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 
-const HELPER = '/usr/libexec/galaxy-companion-flashlight';
-const SCHEMA = 'io.github.agcarbajo.GalaxyCompanion.Flashlight';
 // The Tab S9 Ultra port's torch icon, shipped by Galaxy Companion.
 const ICON = 'galaxy-companion-flashlight-symbolic';
 
@@ -57,41 +56,26 @@ function _(message) {
     return CATALOGUE[message]?.[LANG] ?? message;
 }
 
-// The torch's sysfs directory, or null when the device has none.
-// GJS always collects stderr, so no STDERR_TO_DEV_NULL here: with it
-// g_spawn_sync() refuses to run and the tile silently went missing.
-function ledDirectory() {
+// Galaxy Companion's D-Bus API for desktop integrations (docs/dbus-api.md):
+// the service reads and drives the LED; this tile only shows and asks.
+const BUS_NAME = 'io.github.agcarbajo.GalaxyCompanion.Hardware';
+const OBJECT_PATH = '/io/github/agcarbajo/GalaxyCompanion/Hardware';
+const FLASHLIGHT = 'io.github.agcarbajo.GalaxyCompanion.Flashlight1';
+
+function openProxy() {
     try {
-        const [ok, out, err, status] = GLib.spawn_sync(null, [HELPER, 'path'], null,
-            GLib.SpawnFlags.DEFAULT, null);
-        if (!ok || status !== 0) {
-            const reason = err ? new TextDecoder().decode(err).trim() : '';
-            console.log(`Flashlight: no toggle: ${reason || `${HELPER} failed`}`);
+        const proxy = Gio.DBusProxy.new_for_bus_sync(
+            Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, null,
+            BUS_NAME, OBJECT_PATH, FLASHLIGHT, null);
+        if (!proxy.get_cached_property('Available')?.unpack()) {
+            console.log('Flashlight: no toggle: this device has no torch');
             return null;
         }
-        return new TextDecoder().decode(out).trim() || null;
+        return proxy;
     } catch (error) {
         console.log(`Flashlight: no toggle: ${error.message}`);
         return null;
     }
-}
-
-function readNumber(path) {
-    try {
-        const [, contents] = Gio.File.new_for_path(path).load_contents(null);
-        return Number(new TextDecoder().decode(contents).trim());
-    } catch (error) {
-        console.error(`Flashlight: cannot read ${path}: ${error.message}`);
-        return NaN;
-    }
-}
-
-// The schema ships with Galaxy Companion; the tile still works without it.
-function openSettings() {
-    const source = Gio.SettingsSchemaSource.get_default();
-    if (!source?.lookup(SCHEMA, true))
-        return null;
-    return new Gio.Settings({schema_id: SCHEMA});
 }
 
 const BrightnessItem = GObject.registerClass(
@@ -117,7 +101,7 @@ class BrightnessItem extends PopupMenu.PopupBaseMenuItem {
             (actor, event) => this._slider.emit('key-press-event', event));
     }
 
-    // Levels are on the helper's 1-255 scale.
+    // Levels are on the API's 1-255 scale.
     get level() {
         return Math.max(1, Math.round(this._slider.value * 255));
     }
@@ -131,13 +115,10 @@ class BrightnessItem extends PopupMenu.PopupBaseMenuItem {
 
 const FlashlightToggle = GObject.registerClass(
 class FlashlightToggle extends QuickSettings.QuickMenuToggle {
-    constructor(settings, directory) {
+    constructor(proxy) {
         super({title: _('Flashlight'), iconName: ICON, toggleMode: true});
 
-        this._settings = settings;
-        this._brightnessPath = `${directory}/brightness`;
-        const maximum = readNumber(`${directory}/max_brightness`);
-        this._maximum = Number.isFinite(maximum) && maximum > 0 ? maximum : 255;
+        this._proxy = proxy;
         this._syncing = false;
 
         this.menu.setHeader(ICON, _('Flashlight'));
@@ -146,67 +127,46 @@ class FlashlightToggle extends QuickSettings.QuickMenuToggle {
 
         this._checkedId = this.connect('notify::checked', () => {
             if (!this._syncing)
-                this._apply(this.checked);
+                this._call('SetLevel', new GLib.Variant('(u)', [this.checked ? this._preferred : 0]));
         });
-
-        // A button action may switch the LED without this tile; it says so
-        // here, and the LED is read back rather than trusted.
-        this._settingsId = this._settings?.connect(
-            'changed::on', () => this.syncFromHardware());
-
-        this.syncFromHardware();
+        // Whoever changed the LED (a button action, Galaxy Companion, another
+        // tile), the service says so here.
+        this._propertiesId = this._proxy.connect('g-properties-changed', () => this._sync());
+        this._sync();
     }
 
-    get _level() {
-        return Math.min(255, Math.max(1, this._settings?.get_int('brightness') ?? 128));
+    get _preferred() {
+        return this._proxy.get_cached_property('PreferredLevel')?.unpack() ?? 128;
     }
 
-    syncFromHardware() {
-        const raw = readNumber(this._brightnessPath);
-        const lit = Number.isFinite(raw) && raw > 0;
-        const level = lit ? Math.round(raw * 255 / this._maximum) : this._level;
+    _sync() {
+        const level = this._proxy.get_cached_property('Level')?.unpack() ?? 0;
         this._syncing = true;
-        this.checked = lit;
+        this.checked = level > 0;
         this._syncing = false;
-        this._brightness.setLevel(level);
-        this.subtitle = lit ? `${Math.round(100 * level / 255)}%` : null;
+        this._brightness.setLevel(level || this._preferred);
+        this.subtitle = level ? `${Math.round(100 * level / 255)}%` : null;
     }
 
     _setLevel(level) {
-        this._settings?.set_int('brightness', level);
+        // Off stays off; the level is remembered for the next time it lights.
         if (this.checked)
-            this._apply(true, level);
+            this._call('SetLevel', new GLib.Variant('(u)', [level]));
     }
 
-    _apply(enabled, level = this._level) {
-        const argv = enabled ? [HELPER, 'on', String(level)] : [HELPER, 'off'];
-        let process;
-        try {
-            process = Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE);
-        } catch (error) {
-            console.error(`Flashlight: ${error.message}`);
-            this.syncFromHardware();
-            return;
-        }
-        process.wait_check_async(null, (source, result) => {
+    _call(method, args) {
+        this._proxy.call(method, args, Gio.DBusCallFlags.NONE, -1, null, (proxy, result) => {
             try {
-                source.wait_check_finish(result);
-                this._settings?.set_boolean('on', enabled);
-                this.subtitle = enabled ? `${Math.round(100 * level / 255)}%` : null;
+                proxy.call_finish(result);
             } catch (error) {
                 console.error(`Flashlight: ${error.message}`);
-                this.syncFromHardware();
+                this._sync();
             }
         });
     }
 
     turnOff() {
-        try {
-            Gio.Subprocess.new([HELPER, 'off'], Gio.SubprocessFlags.NONE);
-            this._settings?.set_boolean('on', false);
-        } catch (error) {
-            console.error(`Flashlight: ${error.message}`);
-        }
+        this._call('Off', null);
     }
 
     destroy() {
@@ -214,9 +174,9 @@ class FlashlightToggle extends QuickSettings.QuickMenuToggle {
             this.disconnect(this._checkedId);
             this._checkedId = 0;
         }
-        if (this._settingsId) {
-            this._settings.disconnect(this._settingsId);
-            this._settingsId = 0;
+        if (this._propertiesId) {
+            this._proxy.disconnect(this._propertiesId);
+            this._propertiesId = 0;
         }
         super.destroy();
     }
@@ -224,10 +184,10 @@ class FlashlightToggle extends QuickSettings.QuickMenuToggle {
 
 const FlashlightIndicator = GObject.registerClass(
 class FlashlightIndicator extends QuickSettings.SystemIndicator {
-    constructor(settings, directory) {
+    constructor(proxy) {
         super();
 
-        this._toggle = new FlashlightToggle(settings, directory);
+        this._toggle = new FlashlightToggle(proxy);
         this.quickSettingsItems.push(this._toggle);
 
         // The status icon follows the toggle, which follows the LED.
@@ -253,10 +213,10 @@ class FlashlightIndicator extends QuickSettings.SystemIndicator {
 
 export default class FlashlightExtension extends Extension {
     enable() {
-        const directory = ledDirectory();
-        if (!directory)
+        const proxy = openProxy();
+        if (!proxy)
             return;
-        this._indicator = new FlashlightIndicator(openSettings(), directory);
+        this._indicator = new FlashlightIndicator(proxy);
         Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
     }
 

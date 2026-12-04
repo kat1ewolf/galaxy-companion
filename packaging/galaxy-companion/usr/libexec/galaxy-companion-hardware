@@ -1676,6 +1676,9 @@ class HardwareService:
         return GLib.SOURCE_REMOVE
 
     def execute_mapping(self, mapping):
+        # Integrations hear about every S Pen gesture, whatever it is mapped to.
+        if mapping.startswith("gesture-") and getattr(self, "api", None) is not None:
+            self.api.pen_button(mapping[len("gesture-"):])
         if mapping not in MAPPINGS and not mapping.startswith(("gesture-", "bixby-")):
             return False
         action = self.settings.get_string(mapping)
@@ -1804,6 +1807,8 @@ class HardwareService:
     def _publish(self, new_state):
         old_state = self.state
         self.state = new_state
+        if getattr(self, "api", None) is not None and new_state != old_state:
+            self.api.refresh()
         if self.connection is None:
             return
         changed = {
@@ -1879,7 +1884,7 @@ class HardwareService:
             OBJECT_PATH, node.interfaces[0], self.method_call, self.get_property, None
         )
         # The versioned interfaces for desktop integrations (docs/dbus-api.md).
-        self.api = Api()
+        self.api = Api(lambda: self.state)
         self.api.register(connection, OBJECT_PATH)
         self.sample()
         GLib.timeout_add_seconds(1, self.sample)

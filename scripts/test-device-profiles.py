@@ -152,7 +152,13 @@ import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw
 Adw.init()
-from galaxy_companion import device, window
+from galaxy_companion import device, gnome, sensors, update_bundle
+# Pages that follow the host rather than the device profile: an apt-based
+# system (Updates), GNOME Shell installed (GNOME), a sensor hub (Sensors).
+update_bundle._apt_based = lambda *args: True
+gnome.available = lambda: False
+sensors.available = lambda: False
+from galaxy_companion import window
 pages = window.CompanionWindow(None).view_stack.get_pages()
 print(",".join(pages.get_item(i).get_name() for i in range(pages.get_n_items())))
 """

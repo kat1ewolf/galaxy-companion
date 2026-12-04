@@ -75,8 +75,9 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(meta["uuid"], EXTENSION.name)
         self.assertIn("46", meta["shell-version"])
         source = (EXTENSION / "extension.js").read_text()
-        self.assertIn("/usr/libexec/galaxy-companion-flashlight", source)
-        self.assertIn("io.github.agcarbajo.GalaxyCompanion.Flashlight", source)
+        # The tile is a client of the D-Bus API, not of the LED or the helper.
+        self.assertIn("io.github.agcarbajo.GalaxyCompanion.Flashlight1", source)
+        self.assertNotIn("/sys/class/leds", source)
 
 
 class ModuleTests(unittest.TestCase):

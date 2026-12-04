@@ -21,6 +21,8 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const BUS_NAME = 'io.github.agcarbajo.GalaxyCompanion.Hardware';
 const OBJECT_PATH = '/io/github/agcarbajo/GalaxyCompanion/Hardware';
+// Galaxy Companion's D-Bus API for desktop integrations (docs/dbus-api.md).
+const PEN_INTERFACE = 'io.github.agcarbajo.GalaxyCompanion.Pen1';
 const DISPLAY_BUS = 'org.gnome.Mutter.DisplayConfig';
 const DISPLAY_PATH = '/org/gnome/Mutter/DisplayConfig';
 
@@ -207,13 +209,13 @@ export default class SPenDockExtension extends Extension {
         this._proxy = Gio.DBusProxy.new_for_bus_sync(
             Gio.BusType.SESSION,
             Gio.DBusProxyFlags.NONE,
-            null, BUS_NAME, OBJECT_PATH, BUS_NAME, null);
+            null, BUS_NAME, OBJECT_PATH, PEN_INTERFACE, null);
         this._propsId = this._proxy.connect(
             'g-properties-changed', () => this._onProperties());
 
         // Seed the remembered state so that enabling the extension with the pen
         // already docked does not fire the panel at you.
-        this._wasDocked = this._proxy.get_cached_property('PenState')?.unpack() === 'docked';
+        this._wasDocked = this._proxy.get_cached_property('Docked')?.unpack() ?? false;
 
         this._readTransform();
         this._displayId = Gio.DBus.session.signal_subscribe(
@@ -264,8 +266,7 @@ export default class SPenDockExtension extends Extension {
     }
 
     _onProperties() {
-        const state = this._proxy.get_cached_property('PenState')?.unpack();
-        const docked = state === 'docked';
+        const docked = this._proxy.get_cached_property('Docked')?.unpack() ?? false;
         const was = this._wasDocked;
         this._wasDocked = docked;
 
@@ -307,7 +308,10 @@ export default class SPenDockExtension extends Extension {
     }
 
     _orientation() {
-        return this._proxy.get_cached_property('PenOrientation')?.unpack() ?? 'unknown';
+        // Pen1 says which way the tip points (left/right of the natural
+        // panel); the drawing below works in the silo's tip-left/tip-right.
+        const tip = this._proxy.get_cached_property('TipDirection')?.unpack() ?? '';
+        return tip ? `tip-${tip}` : 'unknown';
     }
 
     _showNow() {
@@ -326,8 +330,8 @@ export default class SPenDockExtension extends Extension {
     _refresh() {
         this._popup.update(
             this._orientation(),
-            this._proxy.get_cached_property('PenBattery')?.unpack() ?? -1,
-            this._proxy.get_cached_property('PenCharging')?.unpack() ?? false);
+            this._proxy.get_cached_property('Battery')?.unpack() ?? -1,
+            this._proxy.get_cached_property('Charging')?.unpack() ?? false);
     }
 
     // Where the panel sits against its edge, and where it starts from so that

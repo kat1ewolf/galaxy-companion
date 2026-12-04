@@ -46,10 +46,7 @@
     "fixed_intensity": true
   },
   "flashlight": {
-    "led": "white:flash",
-    "helper": "/usr/bin/gts9u-flashlight",
-    "schema": "io.github.agcarbajo.GTS9UFlashlight",
-    "icon": "gts9u-flashlight-symbolic"
+    "led": "white:flash"
   },
   "dual_boot": {
     "partitions": [

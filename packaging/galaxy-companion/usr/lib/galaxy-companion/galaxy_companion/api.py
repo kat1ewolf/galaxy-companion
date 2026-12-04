@@ -31,8 +31,10 @@ class Interface:
     NAME = ""
     XML = ""
 
-    def __init__(self, emit):
+    def __init__(self, emit, signal, hardware):
         self._emit = emit          # emit(interface, changed: dict of Variants)
+        self._signal = signal      # signal(interface, name, Variant)
+        self._hardware = hardware  # the service's current State, or None
         self._last = {}
 
     def values(self):
@@ -213,13 +215,66 @@ class Battery1(Interface):
             super().call(method, params, invocation)
 
 
-INTERFACES = (Device1, Flashlight1, Battery1)
+class Pen1(Interface):
+    """The S Pen: silo, charge and the Bluetooth remote's buttons.
+
+    `TipDirection` is the way the pen's tip points in its silo relative to
+    the panel's natural orientation (`left`, `right`); turning that into a
+    screen edge depends on the desktop's rotation, so integrations do it.
+    """
+
+    NAME = PREFIX + "Pen1"
+    XML = """
+  <interface name="io.github.agcarbajo.GalaxyCompanion.Pen1">
+    <property name="Available" type="b" access="read"/>
+    <property name="State" type="s" access="read"/>
+    <property name="Docked" type="b" access="read"/>
+    <property name="TipDirection" type="s" access="read"/>
+    <property name="Battery" type="i" access="read"/>
+    <property name="Charging" type="b" access="read"/>
+    <property name="RemoteConnected" type="b" access="read"/>
+    <signal name="DockChanged"><arg name="docked" type="b"/><arg name="tip_direction" type="s"/></signal>
+    <signal name="Button"><arg name="gesture" type="s"/></signal>
+  </interface>"""
+
+    def values(self):
+        state = self._hardware() if self._hardware else None
+        if state is None or not device.current().has("spen"):
+            return {"Available": ("b", False), "State": ("s", "unavailable"), "Docked": ("b", False),
+                    "TipDirection": ("s", ""), "Battery": ("i", -1), "Charging": ("b", False),
+                    "RemoteConnected": ("b", False)}
+        tip = {"tip-left": "left", "tip-right": "right"}.get(state.PenOrientation, "")
+        return {
+            "Available": ("b", state.PenState != "unavailable"),
+            "State": ("s", state.PenState),
+            "Docked": ("b", state.PenState == "docked"),
+            "TipDirection": ("s", tip),
+            "Battery": ("i", state.PenBattery),
+            "Charging": ("b", state.PenCharging),
+            "RemoteConnected": ("b", state.PenBluetoothConnected),
+        }
+
+    def refresh(self):
+        before = self._last.get("Docked")
+        super().refresh()
+        after = self._last.get("Docked")
+        if before is not None and after != before:
+            self._signal(self.NAME, "DockChanged", GLib.Variant(
+                "(bs)", (after[1], self._last["TipDirection"][1])))
+
+    def button(self, gesture):
+        self._signal(self.NAME, "Button", GLib.Variant("(s)", (gesture,)))
+
+
+INTERFACES = (Device1, Flashlight1, Battery1, Pen1)
 
 
 class Api:
     """Every versioned interface, registered on one object."""
 
-    def __init__(self):
+    def __init__(self, hardware=None):
+        """hardware: a callable returning the service's current State."""
+        self.hardware = hardware
         self.connection = None
         self.path = None
         self.interfaces = {}
@@ -233,12 +288,21 @@ class Api:
             GLib.Variant("(sa{sv}as)", (name, changed, [])),
         )
 
+    def _signal(self, name, member, value):
+        if self.connection is not None:
+            self.connection.emit_signal(None, self.path, name, member, value)
+
+    def pen_button(self, gesture):
+        pen = self.interfaces.get(Pen1.NAME)
+        if pen is not None:
+            pen.button(gesture)
+
     def register(self, connection, path):
         self.connection, self.path = connection, path
         node = Gio.DBusNodeInfo.new_for_xml(
             "<node>" + "".join(cls.XML for cls in INTERFACES) + "</node>")
         for cls, info in zip(INTERFACES, node.interfaces):
-            interface = cls(self._emit)
+            interface = cls(self._emit, self._signal, self.hardware)
             self.interfaces[cls.NAME] = interface
             self.registrations.append(connection.register_object(
                 path, info,

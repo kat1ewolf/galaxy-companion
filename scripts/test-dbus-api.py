@@ -39,7 +39,10 @@ class ApiTests(unittest.TestCase):
         flags = (Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
                  | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION)
         cls.server = Gio.DBusConnection.new_for_address_sync(cls.bus.get_bus_address(), flags, None, None)
-        cls.api = api.Api()
+        from types import SimpleNamespace
+        cls.state = SimpleNamespace(PenState="unpaired", PenOrientation="unknown", PenBattery=-1,
+                                    PenCharging=False, PenBluetoothConnected=False)
+        cls.api = api.Api(lambda: cls.state)
         cls.api.register(cls.server, PATH)
         cls.owner = Gio.bus_own_name_on_connection(cls.server, NAME, Gio.BusNameOwnerFlags.NONE, None, None)
         cls.client = Gio.DBusConnection.new_for_address_sync(
@@ -136,6 +139,34 @@ class ApiTests(unittest.TestCase):
             with self.assertRaises(GLib.Error) as raised:
                 self.call("Battery1", "SetChargeLimit", GLib.Variant("(bu)", (True, 80)))
             self.assertIn("NotAvailable", raised.exception.message)
+
+
+    def wait_for(self, seen, check):
+        deadline = GLib.get_monotonic_time() + 2_000_000
+        while not check() and GLib.get_monotonic_time() < deadline:
+            GLib.MainContext.default().iteration(False)
+
+    def test_pen(self):
+        signals = []
+        sub = self.client.signal_subscribe(
+            NAME, P + "Pen1", None, PATH, None, Gio.DBusSignalFlags.NONE,
+            lambda c, sender, path, iface, member, params: signals.append((member, params.unpack())))
+        try:
+            self.assertFalse(self.prop("Pen1", "Docked"))
+            self.state.PenState, self.state.PenOrientation = "docked", "tip-left"
+            self.state.PenBattery, self.state.PenCharging = 77, True
+            self.api.refresh()
+            self.wait_for(signals, lambda: signals)
+            self.assertIn(("DockChanged", (True, "left")), signals)
+            self.assertEqual(self.prop("Pen1", "TipDirection"), "left")
+            self.assertEqual(self.prop("Pen1", "Battery"), 77)
+            self.api.pen_button("double-press")
+            self.wait_for(signals, lambda: any(m == "Button" for m, _ in signals))
+            self.assertIn(("Button", ("double-press",)), signals)
+        finally:
+            self.client.signal_unsubscribe(sub)
+            self.state.PenState, self.state.PenOrientation = "unpaired", "unknown"
+            self.api.refresh()
 
 
 if __name__ == "__main__":
