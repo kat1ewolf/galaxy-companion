@@ -114,6 +114,23 @@ Battery percentage, status and health are UPower's, not this API's.
 | `Vibrate` | method | `u duration_ms, u magnitude →` | One pulse: 1-1000 ms, magnitude 0-65535 |
 | `KeyPress` | method | `→` | One on-screen-keyboard key press at the user's chosen strength |
 
+## io.github.agcarbajo.GalaxyCompanion.DualBoot1 *(exists)*
+
+Which system boots next, and switching, through the same polkit helpers as
+the Galaxy Companion window (switching asks for the password unless the
+owner turned that off).
+
+| Member | Kind | Signature | Meaning |
+|---|---|---|---|
+| `Available` | property | `b` | The device has dual boot and the helpers are installed |
+| `Systems` | property | `a(sssb)` | Saved systems: id, label, kind (`linux`/`android`), complete |
+| `Running` | property | `s` | The system running now |
+| `Next` | property | `s` | The system the boot partitions hold: the next restart starts it |
+| `RebootModes` | property | `as` | `recovery`, `download` where the kernel supports them |
+| `Refresh` | method | `→` | Read the boot partitions again (also done when the service starts) |
+| `SwitchTo` | method | `s system, b reboot →` | Write that system's boot set; restart at once if `reboot` |
+| `RebootInto` | method | `s mode →` | Restart into one of `RebootModes` |
+
 ## io.github.agcarbajo.GalaxyCompanion.FingerprintTarget1 *(exists)*
 
 The under-display reader needs something on screen: a target over the sensor,
@@ -185,7 +202,7 @@ Profiles carry the geometry: `"fingerprint": {"sensor_rect": [x, y, w, h],
 ## State of the work
 
 Done (version 1): `Device1`, `Flashlight1`, `Battery1`, `Pen1`,
-`FingerprintTarget1`, `Haptics1`, all tested on a private bus
+`FingerprintTarget1`, `Haptics1`, `DualBoot1`, all tested on a private bus
 (`scripts/test-dbus-api.py`). The GNOME S Pen dock and the flashlight tile use
 `Pen1` and `Flashlight1`; the GNOME fingerprint overlay claims the target. The
 generic overlay's geometry and handshake are tested without a compositor
@@ -195,8 +212,10 @@ desktop.
 Next:
 - Move the Galaxy Companion window onto the API: it still uses the same
   modules directly, with the same effect.
-- Move the dual-boot tile and the on-screen keyboard haptics extension onto
-  the API.
+- Move the GNOME dual-boot tile onto `DualBoot1` (switching through the
+  service still has to be tried on the tablet). The on-screen keyboard
+  haptics extension stays on its own low-latency system service
+  (`KeyboardFeedback`), which also works at the lock screen.
 - Retire the old `Hardware` properties once nothing reads them.
 - Run the generic overlay on Hyprland and check the output rotation and the
   timing.

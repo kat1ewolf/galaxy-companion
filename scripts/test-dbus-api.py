@@ -230,6 +230,18 @@ class ApiTests(unittest.TestCase):
             hbm.write_text("0\n")
             fp.refresh()
 
+    def test_dual_boot_shape(self):
+        values = self.call_props("GetAll", GLib.Variant("(s)", (P + "DualBoot1",)))[0]
+        for key in ("Available", "Systems", "Running", "Next", "RebootModes"):
+            self.assertIn(key, values)
+        if not values["Available"]:
+            with self.assertRaises(GLib.Error) as raised:
+                self.call("DualBoot1", "SwitchTo", GLib.Variant("(sb)", ("android", False)))
+            self.assertIn("NotAvailable", raised.exception.message)
+        with self.assertRaises(GLib.Error) as raised:
+            self.call("DualBoot1", "RebootInto", GLib.Variant("(s)", ("fastboot",)))
+        self.assertIn("InvalidArgument", raised.exception.message)
+
     def test_haptics(self):
         self.assertTrue(self.prop("Haptics1", "Available"))
         self.call("Haptics1", "Vibrate", GLib.Variant("(uu)", (30, 40000)))

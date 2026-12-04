@@ -17,6 +17,9 @@ import time
 
 from gi.repository import Gio, GLib
 
+import json
+
+from . import boot_sets
 from . import charge_limit
 from . import device
 from . import fast_charge
@@ -590,7 +593,104 @@ class Haptics1(Interface):
             invocation.return_dbus_error(ERROR + "Failed", "the motor did not accept the pulse")
 
 
-INTERFACES = (Device1, Flashlight1, Battery1, Pen1, FingerprintTarget1, Haptics1)
+class DualBoot1(Interface):
+    """Which system boots, and switching, through the boot-set helpers.
+
+    Reading the boot partitions needs root, so the status comes from
+    galaxy-companion-boot-status (polkit: allowed for the active session) and
+    is read when the service starts and on Refresh, not every second.
+    Switching runs galaxy-companion-boot-switch, which asks for the password
+    unless the owner turned that off in Galaxy Companion.
+    """
+
+    NAME = PREFIX + "DualBoot1"
+    XML = """
+  <interface name="io.github.agcarbajo.GalaxyCompanion.DualBoot1">
+    <property name="Available" type="b" access="read"/>
+    <property name="Systems" type="a(sssb)" access="read"/>
+    <property name="Running" type="s" access="read"/>
+    <property name="Next" type="s" access="read"/>
+    <property name="RebootModes" type="as" access="read"/>
+    <method name="Refresh"/>
+    <method name="SwitchTo"><arg name="system" type="s" direction="in"/><arg name="reboot" type="b" direction="in"/></method>
+    <method name="RebootInto"><arg name="mode" type="s" direction="in"/></method>
+  </interface>"""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.status = {}
+        self.reading = False
+        if boot_sets.available():
+            GLib.idle_add(self._read)
+
+    def _read(self, invocation=None):
+        if self.reading:
+            if invocation:
+                invocation.return_value(None)
+            return False
+        self.reading = True
+        try:
+            process = Gio.Subprocess.new(["pkexec", boot_sets.STATUS_HELPER],
+                                         Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+        except GLib.Error as error:
+            self.reading = False
+            if invocation:
+                invocation.return_dbus_error(ERROR + "Failed", error.message)
+            return False
+
+        def done(proc, result):
+            self.reading = False
+            try:
+                _ok, output, _err = proc.communicate_utf8_finish(result)
+                self.status = json.loads(output or "{}") if proc.get_exit_status() == 0 else self.status
+            except (GLib.Error, ValueError):
+                pass
+            super(DualBoot1, self).refresh()
+            if invocation:
+                invocation.return_value(None)
+
+        process.communicate_utf8_async(None, None, done)
+        return False
+
+    def values(self):
+        sets = self.status.get("sets", [])
+        current = self.status.get("current") or ""
+        return {
+            "Available": ("b", boot_sets.available()),
+            "Systems": ("a(sssb)", [(e.get("id", ""), e.get("label", ""), e.get("kind", ""),
+                                     bool(e.get("complete"))) for e in sets]),
+            "Running": ("s", self.status.get("running", current) or ""),
+            "Next": ("s", current),
+            "RebootModes": ("as", boot_sets.reboot_modes()),
+        }
+
+    def call(self, method, params, invocation):
+        if method == "RebootInto":
+            mode = params.unpack()[0]
+            if mode not in boot_sets.reboot_modes():
+                invocation.return_dbus_error(ERROR + "InvalidArgument", f"cannot restart into {mode!r}")
+                return
+            self._privileged([boot_sets.REBOOT_MODE_HELPER, mode], invocation)
+            return
+        if not boot_sets.available():
+            self._not_available(invocation, "dual boot")
+            return
+        if method == "Refresh":
+            self._read(invocation)
+        elif method == "SwitchTo":
+            system, reboot = params.unpack()
+            known = {e.get("id") for e in self.status.get("sets", []) if e.get("complete")}
+            if system not in known:
+                invocation.return_dbus_error(ERROR + "InvalidArgument", f"no complete system {system!r}")
+                return
+            argv = [boot_sets.SWITCH_HELPER, system] + (["--reboot"] if reboot else [])
+            self._privileged(argv, invocation)
+            GLib.timeout_add_seconds(1, self._read)
+        else:
+            super().call(method, params, invocation)
+
+
+INTERFACES = (Device1, Flashlight1, Battery1, Pen1, FingerprintTarget1, Haptics1, DualBoot1)
 
 
 class Api:
