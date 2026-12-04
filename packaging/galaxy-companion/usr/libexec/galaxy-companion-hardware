@@ -24,6 +24,7 @@ import sys
 # relative path reaches the package tree next to this file.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib/galaxy-companion"))
 from galaxy_companion import device as device_profile  # noqa: E402
+from galaxy_companion.api import Api  # noqa: E402
 from galaxy_companion import led_rules  # noqa: E402
 from galaxy_companion.led_engine import LedEngine, notification_sources  # noqa: E402
 from galaxy_companion.spen_battery import PenBattery  # noqa: E402
@@ -1736,6 +1737,8 @@ class HardwareService:
         return GLib.SOURCE_REMOVE
 
     def sample(self):
+        if getattr(self, "api", None) is not None:
+            self.api.refresh()
         if self.wacom is None:
             self.wacom = self._find_wacom()
         self._apply_pen_options()
@@ -1875,10 +1878,15 @@ class HardwareService:
         self.registration = connection.register_object(
             OBJECT_PATH, node.interfaces[0], self.method_call, self.get_property, None
         )
+        # The versioned interfaces for desktop integrations (docs/dbus-api.md).
+        self.api = Api()
+        self.api.register(connection, OBJECT_PATH)
         self.sample()
         GLib.timeout_add_seconds(1, self.sample)
 
     def close(self):
+        if getattr(self, "api", None) is not None:
+            self.api.close()
         if self.keyboard_capture_cleanup is not None:
             GLib.source_remove(self.keyboard_capture_cleanup)
         self.keyboard_capture.clear()
