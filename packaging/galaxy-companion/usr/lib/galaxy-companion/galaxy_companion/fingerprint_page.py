@@ -4,6 +4,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from .fingerprint import FingerprintManager
 from .fingerprint_state import FINGERS, MAX_PRINTS
+from . import device
 from .i18n import _
 
 FINGER_NAMES = dict(zip(FINGERS, (
@@ -86,6 +87,24 @@ class FingerprintPage(Adw.PreferencesPage):
         expander.add_row(scroll)
         diagnostics.add(expander)
         self.add(diagnostics)
+
+        # The generic overlay for desktops without their own integration
+        # (FingerprintTarget1 in docs/dbus-api.md); only for an under-display
+        # reader, and only where the setting exists.
+        source = Gio.SettingsSchemaSource.get_default()
+        schema = source.lookup("io.github.agcarbajo.GalaxyCompanion", True) if source else None
+        if (device.current().fingerprint.get("sensor_rect") and schema is not None
+                and schema.has_key("fingerprint-target-fallback")):
+            other = Adw.PreferencesGroup(title=_("Other desktops"))
+            fallback = Adw.SwitchRow(
+                title=_("Show the target on other desktops"),
+                subtitle=_("When the desktop has no Galaxy Companion integration of its own, "
+                           "a generic overlay shows where to place your finger."),
+            )
+            Gio.Settings.new("io.github.agcarbajo.GalaxyCompanion").bind(
+                "fingerprint-target-fallback", fallback, "active", Gio.SettingsBindFlags.DEFAULT)
+            other.add(fallback)
+            self.add(other)
         self.connect("map", lambda _page: self.refresh())
         window.connect("notify::is-active", lambda *_args: self.refresh() if window.is_active() and self.get_mapped() else None)
         self.session_bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)

@@ -1,0 +1,266 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""The generic fingerprint target, for desktops without their own integration.
+
+Started by galaxy-companion-hardware when the under-display reader needs its
+target, no desktop integration has claimed FingerprintTarget1 and the
+fallback is enabled (docs/dbus-api.md).  A GTK 4 layer-shell surface on the
+overlay layer of the internal panel: wlroots compositors (Hyprland, Sway…)
+and KDE Plasma.  GNOME has no layer-shell; its own extension draws there.
+
+It shows the target over the sensor, and when the driver asks for light it
+darkens everything else, waits until the compositor reports that frame as
+presented (wp_presentation, through GTK's frame timings) and only then says
+Presented: the driver then raises the panel's global high brightness, which
+the darkening compensates.  It exits a few seconds after the reader goes idle.
+"""
+import os
+import sys
+from pathlib import Path
+
+# gtk4-layer-shell has to be loaded before libwayland-client.
+LAYER_SHELL = "/usr/lib64/libgtk4-layer-shell.so.0"
+if os.path.exists(LAYER_SHELL) and LAYER_SHELL not in os.environ.get("LD_PRELOAD", ""):
+    os.environ["LD_PRELOAD"] = ":".join(filter(None, [LAYER_SHELL, os.environ.get("LD_PRELOAD")]))
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
+
+import gi  # noqa: E402
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gtk4LayerShell as LayerShell  # noqa: E402
+
+from galaxy_companion import device  # noqa: E402
+from galaxy_companion.fingerprint_overlay import (  # noqa: E402
+    Shade, compositor_transform, guess_transform, logical_rect)
+
+BUS = "io.github.agcarbajo.GalaxyCompanion.Hardware"
+PATH = "/io/github/agcarbajo/GalaxyCompanion/Hardware"
+TARGET = "io.github.agcarbajo.GalaxyCompanion.FingerprintTarget1"
+IDLE_EXIT_S = 5
+INTERNAL_CONNECTORS = ("DSI-1", "DSI-2", "eDP-1")
+
+
+def log(message):
+    print(f"galaxy-companion-fingerprint-overlay: {message}", flush=True)
+
+
+class Overlay(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="io.github.agcarbajo.GalaxyCompanion.FingerprintOverlay",
+                         flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.proxy = None
+        self.window = None
+        self.area = None
+        self.monitor = None
+        self.rect = None
+        self.shade = Shade()
+        self.idle_id = 0
+        self.visible = False
+        config = device.current().fingerprint
+        self.sensor = tuple(config.get("sensor_rect", (0, 0, 0, 0)))
+        self.panel = tuple(config.get("panel", (0, 0)))
+
+    # -- D-Bus --------------------------------------------------------------
+
+    def call(self, method, args=None, done=None):
+        self.proxy.call(method, args, Gio.DBusCallFlags.NONE, 2000, None,
+                        lambda proxy, result: self._called(proxy, result, method, done))
+
+    def _called(self, proxy, result, method, done):
+        try:
+            proxy.call_finish(result)
+            ok = True
+        except GLib.Error as error:
+            log(f"{method}: {error.message}")
+            ok = False
+        if done:
+            done(ok)
+
+    def do_activate(self):
+        if LayerShell.is_supported() is False:
+            log("this compositor has no layer-shell; nothing to draw with")
+            self.quit()
+            return
+        if not all(self.sensor[2:]) or not all(self.panel):
+            log("the device profile has no fingerprint geometry")
+            self.quit()
+            return
+        self.hold()
+        try:
+            self.proxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None, BUS, PATH, TARGET, None)
+        except GLib.Error as error:
+            log(error.message)
+            self.release()
+            return
+        self.proxy.connect("g-signal", self._signal)
+        self.proxy.connect("g-properties-changed", lambda *_a: self._sync())
+        self.call("ClaimTarget", GLib.Variant("(s)", ("fallback",)), self._claimed)
+
+    def _claimed(self, ok):
+        if not ok:          # another integration draws it
+            self.release()
+            return
+        self._build()
+        self._sync()
+
+    def _prop(self, name, default):
+        value = self.proxy.get_cached_property(name)
+        return value.unpack() if value is not None else default
+
+    def _signal(self, _proxy, _sender, name, params):
+        if name == "LightRequested":
+            token = params.unpack()[0]
+            self._dim(token)
+        elif name == "LightReleased":
+            self.shade.release()
+            self.area.queue_draw()
+
+    # -- the surface ----------------------------------------------------------
+
+    def _internal_monitor(self):
+        monitors = Gdk.Display.get_default().get_monitors()
+        items = [monitors.get_item(i) for i in range(monitors.get_n_items())]
+        for monitor in items:
+            if (monitor.get_connector() or "") in INTERNAL_CONNECTORS:
+                return monitor
+        return items[0] if items else None
+
+    def _build(self):
+        self.monitor = self._internal_monitor()
+        self.window = Gtk.Window(application=self, decorated=False)
+        self.window.add_css_class("galaxy-companion-fingerprint")
+        css = Gtk.CssProvider()
+        css.load_from_string("window.galaxy-companion-fingerprint { background: transparent; }")
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        LayerShell.init_for_window(self.window)
+        LayerShell.set_namespace(self.window, "galaxy-companion-fingerprint")
+        LayerShell.set_layer(self.window, LayerShell.Layer.OVERLAY)
+        LayerShell.set_keyboard_mode(self.window, LayerShell.KeyboardMode.NONE)
+        LayerShell.set_exclusive_zone(self.window, -1)
+        for edge in (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM,
+                     LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
+            LayerShell.set_anchor(self.window, edge, True)
+        if self.monitor is not None:
+            LayerShell.set_monitor(self.window, self.monitor)
+        self.area = Gtk.DrawingArea(hexpand=True, vexpand=True, can_target=False)
+        self.area.set_draw_func(self._draw)
+        self.window.set_child(self.area)
+        self.window.connect("realize", self._realized)
+
+    def _realized(self, window):
+        surface = window.get_surface()
+        # Touches pass through: the reader gets the finger, the desktop the rest.
+        import cairo
+        surface.set_input_region(cairo.Region())
+        surface.get_frame_clock().connect("after-paint", self._after_paint)
+
+    def _place(self):
+        geometry = self.monitor.get_geometry() if self.monitor else None
+        if geometry is None:
+            return
+        size = (geometry.width, geometry.height)
+        transform = compositor_transform(self.monitor.get_connector() or "")
+        if transform is None:
+            transform = guess_transform(self.panel, size)
+        self.rect = logical_rect(self.sensor, self.panel, transform, size)
+
+    def _draw(self, _area, cr, width, height):
+        if self.rect is None:
+            self._place()
+        if self.rect is None:
+            return
+        x, y, w, h = self.rect
+        cx, cy, radius = x + w / 2, y + h / 2, max(w, h) / 2
+        if self.shade.dim:
+            # Everything black but the sensor, which the finger covers and the
+            # high-brightness panel lights.
+            cr.set_source_rgb(0, 0, 0)
+            cr.rectangle(0, 0, width, height)
+            # Opposite winding: the circle is a hole in the black.
+            cr.new_sub_path()
+            cr.arc_negative(cx, cy, radius, 0, -6.2832)
+            cr.fill()
+            cr.set_source_rgb(1, 1, 1)
+            cr.arc(cx, cy, radius, 0, 6.2832)
+            cr.fill()
+        else:
+            cr.set_source_rgba(1, 1, 1, 0.9)
+            cr.set_line_width(4)
+            cr.arc(cx, cy, radius - 2, 0, 6.2832)
+            cr.stroke()
+            cr.set_source_rgba(1, 1, 1, 0.25)
+            cr.arc(cx, cy, radius - 6, 0, 6.2832)
+            cr.fill()
+
+    # -- the handshake --------------------------------------------------------
+
+    def _dim(self, token):
+        if self.window is None or not self.window.get_mapped():
+            return
+        clock = self.window.get_surface().get_frame_clock()
+        # The dimmed frame is the next one painted.
+        self.shade.request(token, clock.get_frame_counter() + 1, GLib.get_monotonic_time())
+        self.area.queue_draw()
+
+    def _after_paint(self, clock):
+        if self.shade.expired(GLib.get_monotonic_time()):
+            log("the dimmed frame was not presented within a second")
+            return
+        if not self.shade.token:
+            return
+        # Look back over recent frames for the first one shown on screen.
+        counter = clock.get_frame_counter()
+        for frame in range(self.shade.frame, counter + 1):
+            timings = clock.get_timings(frame)
+            if timings is not None and timings.get_complete():
+                self.shade.presented(frame, timings.get_presentation_time())
+                if not self.shade.token:
+                    break
+        token = self.shade.take()
+        if token:
+            self.call("Presented", GLib.Variant("(t)", (token,)))
+        elif self.shade.token:
+            self.area.queue_draw()   # keep frames coming until one is reported
+
+    # -- state ----------------------------------------------------------------
+
+    def _sync(self):
+        if self.window is None:
+            return
+        active = self._prop("Active", False)
+        if not self._prop("Illuminated", False) and self.shade.dim and not self.shade.token:
+            self.shade.release()
+        if active:
+            if self.idle_id:
+                GLib.source_remove(self.idle_id)
+                self.idle_id = 0
+            if not self.window.get_visible():
+                self.rect = None
+                self.window.present()
+            if not self.visible:
+                self.visible = True
+                self.call("SetTargetVisible", GLib.Variant("(b)", (True,)))
+        else:
+            if self.visible:
+                self.visible = False
+                self.call("SetTargetVisible", GLib.Variant("(b)", (False,)))
+            self.shade.release()
+            self.window.set_visible(False)
+            if not self.idle_id:
+                self.idle_id = GLib.timeout_add_seconds(IDLE_EXIT_S, self._idle_exit)
+        self.area.queue_draw()
+
+    def _idle_exit(self):
+        self.idle_id = 0
+        self.call("ReleaseTarget", None, lambda _ok: self.release())
+        return GLib.SOURCE_REMOVE
+
+
+if __name__ == "__main__":
+    sys.exit(Overlay().run([]))
