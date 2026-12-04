@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: MIT
 """Restart into recovery or Download mode.
 
-The kernel's reboot-mode driver turns the restart argument into the restart
-reason the bootloader reads; it lists the ones it knows under
-/proc/device-tree/reboot-mode.  Only those, and only these two, are accepted.
+The kernel's reboot-mode drivers turn the restart argument into the restart
+reason the bootloader reads, and list the ones they handle in
+/sys/class/reboot-mode/*/reboot_modes.  Only those, and only these two, are
+accepted.
 Separate from the boot switch: this changes nothing on disk, so its polkit
 action does not ask for a password.
 """
@@ -14,12 +15,23 @@ import subprocess
 import sys
 
 ALLOWED = ("recovery", "download")
-NODE = "/proc/device-tree/reboot-mode"
+CLASS = "/sys/class/reboot-mode"
+
+
+def supported():
+    present = set()
+    for driver in os.listdir(CLASS) if os.path.isdir(CLASS) else ():
+        try:
+            with open(os.path.join(CLASS, driver, "reboot_modes"), encoding="ascii") as handle:
+                present.update(handle.read().split())
+        except OSError:
+            pass
+    return present
 
 
 def main(argv):
     mode = argv[1] if len(argv) == 2 else ""
-    if mode not in ALLOWED or not os.path.exists(os.path.join(NODE, "mode-" + mode)):
+    if mode not in ALLOWED or mode not in supported():
         print(f"This device cannot restart into {mode or 'that mode'}.", file=sys.stderr)
         return 2
     return subprocess.run(["systemctl", "reboot", mode], check=False).returncode

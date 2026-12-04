@@ -21,9 +21,10 @@ STATUS_HELPER = "/usr/libexec/galaxy-companion-boot-status"
 SWITCH_HELPER = "/usr/libexec/galaxy-companion-boot-switch"
 NOASK_HELPER = "/usr/libexec/galaxy-companion-boot-noask"
 REBOOT_MODE_HELPER = "/usr/libexec/galaxy-companion-reboot-mode"
-# The kernel lists the restart reasons the bootloader understands as
-# reboot-mode properties (mode-recovery, mode-download).
-REBOOT_MODE_NODE = "/proc/device-tree/reboot-mode"
+# Each reboot-mode driver lists the restart arguments it turns into a restart
+# reason for the bootloader (the device tree alone can name modes no driver
+# handles).
+REBOOT_MODE_CLASS = "/sys/class/reboot-mode"
 # Shown in this order; others the kernel may list (bootloader) mean nothing
 # to a Samsung bootloader.
 REBOOT_MODES = ("recovery", "download")
@@ -80,12 +81,22 @@ def reboot_modes():
     """The special restarts this device's kernel supports, in display order."""
     if not os.path.exists(REBOOT_MODE_HELPER):
         return []
+    return [mode for mode in REBOOT_MODES if mode in supported_reboot_modes()]
+
+
+def supported_reboot_modes(root=REBOOT_MODE_CLASS):
+    present = set()
     try:
-        names = os.listdir(REBOOT_MODE_NODE)
+        drivers = os.listdir(root)
     except OSError:
-        return []
-    present = {name[len("mode-"):] for name in names if name.startswith("mode-")}
-    return [mode for mode in REBOOT_MODES if mode in present]
+        return present
+    for driver in drivers:
+        try:
+            with open(os.path.join(root, driver, "reboot_modes"), encoding="ascii") as handle:
+                present.update(handle.read().split())
+        except OSError:
+            pass
+    return present
 
 
 def reboot_into(mode, on_done):

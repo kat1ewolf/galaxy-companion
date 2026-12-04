@@ -430,5 +430,17 @@ class WindowTextTests(unittest.TestCase):
         self.assertEqual(Window._icon_for({"id": "lineage", "kind": "android"}), "phone-symbolic")
 
 
+class RebootModeTests(unittest.TestCase):
+    def test_only_modes_a_driver_handles(self):
+        from galaxy_companion import boot_sets
+        with tempfile.TemporaryDirectory() as root:
+            for driver, modes in (("qcom-pon", ""), ("nvmem-reboot-mode", "recovery bootloader download\n")):
+                os.makedirs(os.path.join(root, driver))
+                with open(os.path.join(root, driver, "reboot_modes"), "w") as handle:
+                    handle.write(modes)
+            self.assertEqual(boot_sets.supported_reboot_modes(root), {"recovery", "bootloader", "download"})
+            self.assertEqual(boot_sets.supported_reboot_modes(os.path.join(root, "none")), set())
+
+
 if __name__ == "__main__":
     unittest.main()
