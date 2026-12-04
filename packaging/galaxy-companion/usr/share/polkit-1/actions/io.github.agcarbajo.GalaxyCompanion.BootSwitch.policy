@@ -36,4 +36,19 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/galaxy-companion-boot-switch</annotate>
   </action>
 
+  <!-- Restarting into recovery or Download mode changes nothing on disk and
+       is no more than the restart an active session may already do. -->
+  <action id="io.github.agcarbajo.GalaxyCompanion.reboot-mode">
+    <description>Restart into recovery or Download mode</description>
+    <description xml:lang="es">Reiniciar en modo recuperación o descarga</description>
+    <message>Authentication is required to restart into recovery or Download mode</message>
+    <message xml:lang="es">Se necesita autenticación para reiniciar en modo recuperación o descarga</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/galaxy-companion-reboot-mode</annotate>
+  </action>
+
 </policyconfig>

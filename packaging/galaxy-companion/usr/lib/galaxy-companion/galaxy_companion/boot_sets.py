@@ -20,6 +20,13 @@ from .i18n import N_, _
 STATUS_HELPER = "/usr/libexec/galaxy-companion-boot-status"
 SWITCH_HELPER = "/usr/libexec/galaxy-companion-boot-switch"
 NOASK_HELPER = "/usr/libexec/galaxy-companion-boot-noask"
+REBOOT_MODE_HELPER = "/usr/libexec/galaxy-companion-reboot-mode"
+# The kernel lists the restart reasons the bootloader understands as
+# reboot-mode properties (mode-recovery, mode-download).
+REBOOT_MODE_NODE = "/proc/device-tree/reboot-mode"
+# Shown in this order; others the kernel may list (bootloader) mean nothing
+# to a Samsung bootloader.
+REBOOT_MODES = ("recovery", "download")
 
 
 # What galaxy-companion-boot-switch reports, by code (see boot_core.MESSAGES).
@@ -67,6 +74,36 @@ def noask_available():
     row is hidden rather than shown broken.
     """
     return os.path.exists(NOASK_HELPER)
+
+
+def reboot_modes():
+    """The special restarts this device's kernel supports, in display order."""
+    if not os.path.exists(REBOOT_MODE_HELPER):
+        return []
+    try:
+        names = os.listdir(REBOOT_MODE_NODE)
+    except OSError:
+        return []
+    present = {name[len("mode-"):] for name in names if name.startswith("mode-")}
+    return [mode for mode in REBOOT_MODES if mode in present]
+
+
+def reboot_into(mode, on_done):
+    """Restarts into recovery or Download mode; on_done(ok, message) if not."""
+
+    def worker():
+        try:
+            result = subprocess.run(
+                ["pkexec", REBOOT_MODE_HELPER, mode],
+                capture_output=True, text=True, check=False,
+            )
+            ok = result.returncode == 0
+            message = (result.stderr or result.stdout).strip()
+        except Exception as error:  # noqa: BLE001 - surfaced in the UI
+            ok, message = False, str(error)
+        GLib.idle_add(on_done, ok, message)
+
+    threading.Thread(target=worker, daemon=True).start()
 
 
 def read_status(on_done):

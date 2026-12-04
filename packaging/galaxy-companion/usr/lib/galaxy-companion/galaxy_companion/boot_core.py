@@ -522,6 +522,10 @@ def status():
     sets = discover(lengths, cached=True)
     return {
         "current": identify(live, sets),
+        # This helper only runs on Linux, so the system running now is
+        # Linux's set; "current" is what the partitions hold, which is what
+        # the next restart starts.  They differ after "on next restart".
+        "running": linux_set_id(sets),
         "partitions": [name for name, _size, _fallback in ordered()],
         "readable": bool(live),
         "sets": [{"id": s["id"], "label": s["label"], "kind": s["kind"], "complete": s["complete"]}

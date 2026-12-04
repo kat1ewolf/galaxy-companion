@@ -368,7 +368,14 @@ class CompanionWindow(Adw.ApplicationWindow):
                 "then either system can restart into the other."
             ),
         )
-        self.boot_stack.add_named(self.boot_empty, "empty")
+        empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        empty.append(self.boot_empty)
+        modes = self._reboot_modes_group()
+        if modes is not None:
+            clamp = Adw.Clamp(maximum_size=720, margin_start=12, margin_end=12, margin_bottom=24)
+            clamp.set_child(modes)
+            empty.append(clamp)
+        self.boot_stack.add_named(empty, "empty")
 
         page = self._page()
 
@@ -409,6 +416,10 @@ class CompanionWindow(Adw.ApplicationWindow):
         self.boot_progress.set_visible(False)
         page.add(self.boot_progress)
 
+        modes = self._reboot_modes_group()
+        if modes is not None:
+            page.add(modes)
+
         shortcut = Adw.PreferencesGroup(title=_("Shortcut"))
         self.boot_tile_row = Adw.SwitchRow(
             title=_("Show in quick settings"),
@@ -448,6 +459,38 @@ class CompanionWindow(Adw.ApplicationWindow):
         # boot-status carries it, so it costs no second call and no prompt.
         self._boot_refresh()
         return self.boot_stack
+
+    REBOOT_MODE_ROWS = {
+        "recovery": (N_("Recovery"), N_("The recovery partition, such as TWRP."), "system-reboot-symbolic"),
+        "download": (N_("Download mode"), N_("For flashing with Odin or Heimdall over USB."), "folder-download-symbolic"),
+    }
+
+    def _reboot_modes_group(self):
+        """Restarts into recovery and Download mode, where the kernel has them."""
+        modes = boot_sets.reboot_modes()
+        if not modes:
+            return None
+        group = Adw.PreferencesGroup(title=_("Restart into"))
+        for mode in modes:
+            title, subtitle, icon = self.REBOOT_MODE_ROWS[mode]
+            row = Adw.ActionRow(title=_(title), subtitle=_(subtitle))
+            row.add_prefix(Gtk.Image(icon_name=icon))
+            button = Gtk.Button(label=_("Restart"), valign=Gtk.Align.CENTER)
+            button.connect("clicked", self._reboot_mode_clicked, mode)
+            row.add_suffix(button)
+            group.add(row)
+        return group
+
+    def _reboot_mode_clicked(self, button, mode):
+        button.set_sensitive(False)
+        boot_sets.reboot_into(mode, lambda ok, message: self._reboot_mode_done(button, ok, message))
+
+    def _reboot_mode_done(self, button, ok, message):
+        button.set_sensitive(True)
+        if not ok and message:
+            self.boot_progress.set_visible(True)
+            self.boot_progress_label.set_text(message)
+        return False
 
     def _storage_widget(self, store):
         """One bar for the whole disk, split by system.
@@ -635,6 +678,10 @@ class CompanionWindow(Adw.ApplicationWindow):
 
         sets = status.get("sets", [])
         current = status.get("current")
+        # Older helpers report no "running": then what the partitions hold is
+        # taken to be what is running, as before.
+        running = status.get("running", current)
+        labels = {entry["id"]: entry["label"] for entry in sets}
 
         # One system is not a dual boot, so say that instead of showing an
         # empty switcher the owner cannot act on.
@@ -655,23 +702,36 @@ class CompanionWindow(Adw.ApplicationWindow):
 
         # The running system first: it is the answer to "where am I", and the
         # rest of the list is then plainly "where else can I go".
-        for entry in sorted(sets, key=lambda e: e["id"] != current):
+        for entry in sorted(sets, key=lambda e: e["id"] != running):
             row = Adw.ActionRow(title=entry["label"])
             row.add_prefix(Gtk.Image(icon_name=self._icon_for(entry)))
 
-            if entry["id"] == current:
-                row.set_subtitle(_("In use now"))
+            if entry["id"] == running:
+                if current is not None and current != running:
+                    row.set_subtitle(_("In use now. {system} starts on the next restart.").format(
+                        system=labels.get(current, current)))
+                    keep = Gtk.Button(label=_("Keep this system"), valign=Gtk.Align.CENTER)
+                    keep.connect("clicked", self._boot_switch_clicked, entry["id"], False)
+                    row.add_suffix(keep)
+                else:
+                    row.set_subtitle(_("In use now"))
                 badge = Gtk.Image(icon_name="object-select-symbolic", valign=Gtk.Align.CENTER)
                 badge.add_css_class("accent")
                 row.add_suffix(badge)
             elif entry["complete"]:
-                row.set_subtitle(_("Ready to boot."))
+                if entry["id"] == current:
+                    row.set_subtitle(_("Starts on the next restart."))
+                else:
+                    row.set_subtitle(_("Ready to boot."))
+                    later = Gtk.Button(label=_("On next restart"), valign=Gtk.Align.CENTER)
+                    later.connect("clicked", self._boot_switch_clicked, entry["id"], False)
+                    row.add_suffix(later)
                 button = Gtk.Button(
-                    label=_("Restart into this system"),
+                    label=_("Restart now"),
                     valign=Gtk.Align.CENTER,
                     css_classes=["suggested-action"],
                 )
-                button.connect("clicked", self._boot_switch_clicked, entry["id"])
+                button.connect("clicked", self._boot_switch_clicked, entry["id"], True)
                 row.add_suffix(button)
             else:
                 row.set_subtitle(_("Its images are missing or the wrong size."))
@@ -691,17 +751,22 @@ class CompanionWindow(Adw.ApplicationWindow):
         kind = entry.get("kind") or ("linux" if "ubuntu" in entry["id"].lower() else "android")
         return "computer-symbolic" if kind == "linux" else "phone-symbolic"
 
-    def _boot_switch_clicked(self, button, set_id):
+    def _boot_switch_clicked(self, button, set_id, reboot=True):
         button.set_sensitive(False)
+        self._boot_switch_reboots = reboot
         self.boot_progress.set_visible(True)
         self.boot_progress_label.set_text(_("Writing the boot partitions…"))
-        boot_sets.switch(set_id, True, self._boot_progress, self._boot_finished)
+        boot_sets.switch(set_id, reboot, self._boot_progress, self._boot_finished)
 
     def _boot_progress(self, event):
         self.boot_progress_label.set_text(boot_sets.describe(event))
         return False
 
     def _boot_finished(self, ok):
+        if ok and not getattr(self, "_boot_switch_reboots", True):
+            # Written for the next restart: the list now says so.
+            self._boot_refresh()
+            return False
         if not ok:
             self.boot_progress_label.set_text(
                 _("It did not finish. Nothing was restarted; check the message above.")
