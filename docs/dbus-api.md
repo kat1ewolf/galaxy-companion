@@ -106,15 +106,15 @@ Battery percentage, status and health are UPower's, not this API's.
 | `DockChanged` | signal | `b docked, s tip_direction` | Emitted on every insert/remove |
 | `Button` | signal | `s gesture` | `single-press`, `double-press`, `long-press`, `swipe-left`…, `circle-clockwise`…; emitted for every S Pen gesture, whatever action it is mapped to |
 
-## io.github.agcarbajo.GalaxyCompanion.Haptics1 *(planned)*
+## io.github.agcarbajo.GalaxyCompanion.Haptics1 *(exists)*
 
 | Member | Kind | Signature | Meaning |
 |---|---|---|---|
 | `Available` | property | `b` | |
-| `Vibrate` | method | `u duration_ms, u magnitude →` | As `Hardware.Vibrate` |
+| `Vibrate` | method | `u duration_ms, u magnitude →` | One pulse: 1-1000 ms, magnitude 0-65535 |
 | `KeyPress` | method | `→` | One on-screen-keyboard key press at the user's chosen strength |
 
-## io.github.agcarbajo.GalaxyCompanion.FingerprintTarget1 *(exists; fallback overlay planned)*
+## io.github.agcarbajo.GalaxyCompanion.FingerprintTarget1 *(exists)*
 
 The under-display reader needs something on screen: a target over the sensor,
 and while a capture runs the rest of the panel darkened (the panel's high
@@ -147,7 +147,8 @@ stay underneath, unchanged.
    calls `SetTargetVisible` or `Presented` here. At the greeter, where there is
    no session service, it draws without claiming.
 2. If nobody owns that name when `Active` becomes true and `FallbackEnabled` is
-   true, the service starts the generic overlay (`galaxy-companion-fingerprint-overlay`:
+   true, the service starts the generic overlay (`galaxy-companion-fingerprint-overlay`,
+   retried at most every 10 s:
    GTK 4 with `gtk4-layer-shell`, presentation feedback via `wp_presentation`).
    It claims the target as `fallback`.
 3. If `FallbackEnabled` is false and no integration has claimed it, nothing is
@@ -181,11 +182,21 @@ Profiles carry the geometry: `"fingerprint": {"sensor_rect": [x, y, w, h],
   output through `ext-session-lock`, so the target there needs support in the
   locker. That is part of the Hyprland work.
 
-## Order of work
+## State of the work
 
-1. `Device1`, `Flashlight1`, `Battery1` in the service; the Companion window
-   moves to them.
-2. `Pen1`; the GNOME S Pen dock and flashlight tile move to the API.
-3. `FingerprintTarget1` with the GNOME overlay as its first client.
-4. The generic fallback overlay and its Galaxy Companion switch.
-5. `Haptics1`, and moving the remaining `Hardware` properties.
+Done (version 1): `Device1`, `Flashlight1`, `Battery1`, `Pen1`,
+`FingerprintTarget1`, `Haptics1`, all tested on a private bus
+(`scripts/test-dbus-api.py`). The GNOME S Pen dock and the flashlight tile use
+`Pen1` and `Flashlight1`; the GNOME fingerprint overlay claims the target. The
+generic overlay's geometry and handshake are tested without a compositor
+(`scripts/test-fingerprint-overlay.py`); it has not yet run on a layer-shell
+desktop.
+
+Next:
+- Move the Galaxy Companion window onto the API: it still uses the same
+  modules directly, with the same effect.
+- Move the dual-boot tile and the on-screen keyboard haptics extension onto
+  the API.
+- Retire the old `Hardware` properties once nothing reads them.
+- Run the generic overlay on Hyprland and check the output rotation and the
+  timing.

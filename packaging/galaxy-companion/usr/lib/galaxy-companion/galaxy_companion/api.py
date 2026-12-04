@@ -322,6 +322,7 @@ class FingerprintTarget1(Interface):
         self.release_token = 0
         self.poll_id = 0
         self.fallback = None
+        self.fallback_started = 0
         self.connection = None
         profile = device.current()
         self.config = getattr(profile, "fingerprint", None) or {}
@@ -483,9 +484,16 @@ class FingerprintTarget1(Interface):
         self.owner, self.owner_sender = "", None
         super().refresh()
 
+    RETRY_US = 10_000_000
+
     def _start_fallback(self):
-        if self.fallback is not None or not os.access(self.FALLBACK, os.X_OK):
+        # An overlay that cannot draw here (GNOME has no layer-shell, or no
+        # Wayland session) exits at once; try again only now and then.
+        now = self._now_us()
+        if (self.fallback is not None or not os.access(self.FALLBACK, os.X_OK)
+                or now - self.fallback_started < self.RETRY_US):
             return
+        self.fallback_started = now
         try:
             self.fallback = Gio.Subprocess.new([self.FALLBACK], Gio.SubprocessFlags.NONE)
         except GLib.Error as error:
@@ -534,15 +542,65 @@ class FingerprintTarget1(Interface):
         return False
 
 
-INTERFACES = (Device1, Flashlight1, Battery1, Pen1, FingerprintTarget1)
+class Haptics1(Interface):
+    """The vibration motor, for desktop integrations (keyboard feedback…)."""
+
+    NAME = PREFIX + "Haptics1"
+    XML = """
+  <interface name="io.github.agcarbajo.GalaxyCompanion.Haptics1">
+    <property name="Available" type="b" access="read"/>
+    <method name="Vibrate"><arg name="duration_ms" type="u" direction="in"/><arg name="magnitude" type="u" direction="in"/></method>
+    <method name="KeyPress"/>
+  </interface>"""
+
+    # The on-screen keyboard's three strengths, as the Galaxy Companion window.
+    KEY_PRESS_MS = (24, 42, 66)
+    MAX_MS = 1000
+
+    haptics = None     # set by Api: a callable returning the service's motor
+
+    def _motor(self):
+        motor = self.haptics() if self.haptics else None
+        return motor if motor is not None and getattr(motor, "available", False) else None
+
+    def values(self):
+        return {"Available": ("b", self._motor() is not None)}
+
+    def call(self, method, params, invocation):
+        motor = self._motor()
+        if motor is None:
+            self._not_available(invocation, "vibration motor")
+            return
+        if method == "Vibrate":
+            duration, magnitude = params.unpack()
+            if not 0 < duration <= self.MAX_MS or magnitude > 65535:
+                invocation.return_dbus_error(ERROR + "InvalidArgument",
+                                             f"duration 1-{self.MAX_MS} ms, magnitude 0-65535")
+                return
+        elif method == "KeyPress":
+            settings = Gio.Settings.new("io.github.agcarbajo.GalaxyCompanion")
+            strength = min(3, max(1, settings.get_int("keyboard-haptics-strength")))
+            duration, magnitude = self.KEY_PRESS_MS[strength - 1], 65535
+        else:
+            super().call(method, params, invocation)
+            return
+        if motor.vibrate(duration, magnitude):
+            invocation.return_value(None)
+        else:
+            invocation.return_dbus_error(ERROR + "Failed", "the motor did not accept the pulse")
+
+
+INTERFACES = (Device1, Flashlight1, Battery1, Pen1, FingerprintTarget1, Haptics1)
 
 
 class Api:
     """Every versioned interface, registered on one object."""
 
-    def __init__(self, hardware=None):
-        """hardware: a callable returning the service's current State."""
+    def __init__(self, hardware=None, haptics=None):
+        """hardware: a callable returning the service's current State;
+        haptics: one returning its vibration motor."""
         self.hardware = hardware
+        self.haptics = haptics
         self.connection = None
         self.path = None
         self.interfaces = {}
@@ -571,6 +629,8 @@ class Api:
             "<node>" + "".join(cls.XML for cls in INTERFACES) + "</node>")
         for cls, info in zip(INTERFACES, node.interfaces):
             interface = cls(self._emit, self._signal, self.hardware)
+            if cls is Haptics1:
+                interface.haptics = self.haptics
             self.interfaces[cls.NAME] = interface
             self.registrations.append(connection.register_object(
                 path, info,

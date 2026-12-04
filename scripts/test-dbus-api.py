@@ -42,7 +42,10 @@ class ApiTests(unittest.TestCase):
         from types import SimpleNamespace
         cls.state = SimpleNamespace(PenState="unpaired", PenOrientation="unknown", PenBattery=-1,
                                     PenCharging=False, PenBluetoothConnected=False)
-        cls.api = api.Api(lambda: cls.state)
+        cls.pulses = []
+        motor = SimpleNamespace(available=True,
+                                vibrate=lambda duration, magnitude: cls.pulses.append((duration, magnitude)) or True)
+        cls.api = api.Api(lambda: cls.state, lambda: motor)
         cls.api.register(cls.server, PATH)
         cls.owner = Gio.bus_own_name_on_connection(cls.server, NAME, Gio.BusNameOwnerFlags.NONE, None, None)
         cls.client = Gio.DBusConnection.new_for_address_sync(
@@ -226,6 +229,32 @@ class ApiTests(unittest.TestCase):
                 (run / name).unlink(missing_ok=True)
             hbm.write_text("0\n")
             fp.refresh()
+
+    def test_haptics(self):
+        self.assertTrue(self.prop("Haptics1", "Available"))
+        self.call("Haptics1", "Vibrate", GLib.Variant("(uu)", (30, 40000)))
+        self.call("Haptics1", "KeyPress")
+        self.assertEqual(self.pulses[0], (30, 40000))
+        self.assertIn(self.pulses[1][0], (24, 42, 66))
+        with self.assertRaises(GLib.Error) as raised:
+            self.call("Haptics1", "Vibrate", GLib.Variant("(uu)", (5000, 1)))
+        self.assertIn("InvalidArgument", raised.exception.message)
+
+    def test_fallback_backs_off(self):
+        fp = self.api.interfaces[P + "FingerprintTarget1"]
+        started = []
+        fp.FALLBACK = "/bin/true"
+        saved = Gio.Subprocess.new
+        try:
+            Gio.Subprocess.new = lambda argv, flags: started.append(argv) or saved(["/bin/true"], flags)
+            fp.fallback, fp.fallback_started = None, 0
+            fp._start_fallback()
+            fp.fallback = None          # it exited at once
+            fp._start_fallback()
+            self.assertEqual(len(started), 1, "no relaunch within the retry interval")
+        finally:
+            Gio.Subprocess.new = saved
+            fp.FALLBACK = "/nonexistent"
 
     @staticmethod
     def _result(conn, res):

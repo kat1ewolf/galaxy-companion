@@ -1884,7 +1884,7 @@ class HardwareService:
             OBJECT_PATH, node.interfaces[0], self.method_call, self.get_property, None
         )
         # The versioned interfaces for desktop integrations (docs/dbus-api.md).
-        self.api = Api(lambda: self.state)
+        self.api = Api(lambda: self.state, lambda: self.haptics)
         self.api.register(connection, OBJECT_PATH)
         self.sample()
         GLib.timeout_add_seconds(1, self.sample)
