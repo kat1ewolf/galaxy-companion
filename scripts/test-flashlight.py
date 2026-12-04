@@ -79,5 +79,37 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("io.github.agcarbajo.GalaxyCompanion.Flashlight", source)
 
 
+class ModuleTests(unittest.TestCase):
+    """flashlight.py, which the Flashlight page uses, on a 0-100 LED."""
+
+    def test_levels_scale_to_the_led(self):
+        code = """
+import os, sys
+sys.path.insert(0, sys.argv[1])
+from galaxy_companion import flashlight
+flashlight._announce = lambda value: None
+led = flashlight.led()
+assert led is not None and flashlight.available()
+assert flashlight.level() == 0
+flashlight.set_level(255)
+assert (led / "brightness").read_text().strip() == "100", (led / "brightness").read_text()
+assert flashlight.level() == 255
+flashlight.set_level(1)
+assert (led / "brightness").read_text().strip() == "1"
+flashlight.set_level(0)
+assert flashlight.level() == 0
+print("ok")
+"""
+        with tempfile.TemporaryDirectory() as leds:
+            led = Path(leds) / "white:flash"
+            led.mkdir()
+            (led / "brightness").write_text("0\n")
+            (led / "max_brightness").write_text("100\n")
+            env = dict(os.environ, GALAXY_COMPANION_LEDS=leds, GALAXY_COMPANION_DEVICE="gts9pwifi")
+            result = subprocess.run([sys.executable, "-c", code, str(PACKAGE / "usr/lib/galaxy-companion")],
+                                    capture_output=True, text=True, env=env)
+            self.assertEqual(result.stdout.strip(), "ok", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

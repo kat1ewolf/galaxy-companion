@@ -14,6 +14,9 @@ from .actions import action_for, action_label, actions_for
 from .battery_page import BatteryPage
 from . import sensors
 from .sensors_page import SensorsPage
+from . import flashlight
+from . import gnome
+from .flashlight_page import FlashlightPage
 from . import adb
 from . import sleep_mode
 from .developer_page import DeveloperPage
@@ -238,6 +241,10 @@ class CompanionWindow(Adw.ApplicationWindow):
             self.view_stack.add_titled_with_icon(
                 self._haptics_page(), "haptics", _("Haptics"), "phone-symbolic"
             )
+        if has("flashlight") and flashlight.available():
+            self.view_stack.add_titled_with_icon(
+                FlashlightPage(), "flashlight", _("Flashlight"), "galaxy-companion-flashlight-symbolic"
+            )
         if has("notification-led"):
             self.view_stack.add_titled_with_icon(
                 LedPage(self), "led", "LED", "galaxy-companion-led-symbolic"
@@ -259,6 +266,12 @@ class CompanionWindow(Adw.ApplicationWindow):
         if has("sensors") and sensors.available():
             self.view_stack.add_titled_with_icon(
                 SensorsPage(self), "sensors", _("Sensors"), "find-location-symbolic"
+            )
+        # Only where GNOME Shell is installed, and only with something on it.
+        gnome_groups = self._gnome_groups() if gnome.available() else []
+        if gnome_groups:
+            self.view_stack.add_titled_with_icon(
+                self._gnome_page(gnome_groups), "gnome", "GNOME", "preferences-desktop-symbolic"
             )
         debugging = has("adb") and adb.available()
         sleep = has("sleep-mode") and sleep_mode.available()
@@ -419,16 +432,6 @@ class CompanionWindow(Adw.ApplicationWindow):
         modes = self._reboot_modes_group()
         if modes is not None:
             page.add(modes)
-
-        shortcut = Adw.PreferencesGroup(title=_("Shortcut"))
-        self.boot_tile_row = Adw.SwitchRow(
-            title=_("Show in quick settings"),
-            subtitle=_("Adds a button to the system menu that restarts into the other system."),
-        )
-        self.boot_tile_row.set_active(self._shell_extension_enabled())
-        self.boot_tile_row.connect("notify::active", self._boot_tile_toggled)
-        shortcut.add(self.boot_tile_row)
-        page.add(shortcut)
 
         # Phrased as what it does, not as what it removes: a switch called
         # "ask for the password" would read inverted against the helper it
@@ -616,36 +619,6 @@ class CompanionWindow(Adw.ApplicationWindow):
         text.append(Gtk.Label(label=detail, css_classes=["dim-label", "caption"], xalign=0))
         row.append(text)
         return row
-
-    # The quick settings entry is a GNOME Shell extension, and GNOME keeps the
-    # list of enabled ones in its own setting.  Editing that list is the whole
-    # of turning it on and off; there is no separate switch to flip.
-    SHELL_EXTENSION_UUID = "dualboot@agcarbajo.github.io"
-
-    def _shell_extension_enabled(self):
-        try:
-            shell = Gio.Settings.new("org.gnome.shell")
-        except GLib.Error:
-            return False
-        return (self.SHELL_EXTENSION_UUID in shell.get_strv("enabled-extensions") and
-                self.SHELL_EXTENSION_UUID not in shell.get_strv("disabled-extensions") and
-                not shell.get_boolean("disable-user-extensions"))
-
-    def _boot_tile_toggled(self, row, _param):
-        try:
-            shell = Gio.Settings.new("org.gnome.shell")
-        except GLib.Error:
-            return
-        enabled = list(shell.get_strv("enabled-extensions"))
-        if row.get_active():
-            if self.SHELL_EXTENSION_UUID not in enabled:
-                enabled.append(self.SHELL_EXTENSION_UUID)
-            shell.set_strv("disabled-extensions", [uuid for uuid in
-                shell.get_strv("disabled-extensions") if uuid != self.SHELL_EXTENSION_UUID])
-            shell.set_boolean("disable-user-extensions", False)
-        else:
-            enabled = [uuid for uuid in enabled if uuid != self.SHELL_EXTENSION_UUID]
-        shell.set_strv("enabled-extensions", enabled)
 
     def _boot_refresh(self):
         boot_sets.read_status(self._boot_status_ready)
@@ -995,6 +968,65 @@ class CompanionWindow(Adw.ApplicationWindow):
 
     def _haptics_page(self):
         page = self._page()
+        notifications = Adw.PreferencesGroup(title=_("Notifications"))
+        notification_enabled = Adw.SwitchRow(
+            title=_("Vibrate for notifications"),
+            subtitle=_("Feel a vibration when a new notification arrives."),
+        )
+        notification_enabled.add_prefix(
+            Gtk.Image(icon_name="preferences-system-notifications-symbolic")
+        )
+        self.settings.bind(
+            "notification-haptics-enabled", notification_enabled, "active",
+            Gio.SettingsBindFlags.DEFAULT,
+        )
+        notifications.add(notification_enabled)
+        page.add(notifications)
+        return page
+
+    # -- GNOME ------------------------------------------------------------------
+
+    # (uuid, title, subtitle, shown when).  The S9+ device package carries its
+    # own flashlight tile; whichever is installed is listed.
+    GNOME_TILES = (
+        ("dualboot@agcarbajo.github.io", N_("Dual boot"),
+         N_("Restart into the other system from the quick settings."), "dual-boot"),
+        ("flashlight@ubuntu-gts9u", N_("Flashlight"),
+         N_("A quick settings toggle and brightness slider for the torch."), "flashlight"),
+        ("flashlight@agcarbajo.github.io", N_("Flashlight"),
+         N_("A quick settings toggle and brightness slider for the torch."), "flashlight"),
+        ("spen-dock@agcarbajo.github.io", N_("S Pen dock"),
+         N_("Shows the S Pen and its charge when it is put back in its silo."), "spen-dock"),
+    )
+
+    def _gnome_groups(self):
+        groups = []
+        tiles = Adw.PreferencesGroup(
+            title=_("Shell extensions"),
+            description=_("Parts of Galaxy Companion that live in GNOME Shell."),
+        )
+        shown = set()
+        for uuid, title, subtitle, feature in self.GNOME_TILES:
+            if (not self.device.has(feature) or title in shown or not gnome.installed(uuid)
+                    or (feature == "dual-boot" and not boot_sets.available())):
+                continue
+            shown.add(title)
+            row = Adw.SwitchRow(title=_(title), subtitle=_(subtitle), active=gnome.enabled(uuid))
+            row.connect("notify::active", lambda r, _p, u=uuid: gnome.set_enabled(u, r.get_active()))
+            tiles.add(row)
+        if shown:
+            groups.append(tiles)
+        if self.device.has("haptics"):
+            groups.append(self._keyboard_haptics_group())
+        return groups
+
+    def _gnome_page(self, groups):
+        page = self._page()
+        for group in groups:
+            page.add(group)
+        return page
+
+    def _keyboard_haptics_group(self):
         group = Adw.PreferencesGroup(
             title=_("On-screen keyboard"),
             description=(
@@ -1031,23 +1063,7 @@ class CompanionWindow(Adw.ApplicationWindow):
         self.haptics_test.add_suffix(test)
         self.haptics_test.set_activatable_widget(test)
         group.add(self.haptics_test)
-        page.add(group)
-
-        notifications = Adw.PreferencesGroup(title=_("Notifications"))
-        notification_enabled = Adw.SwitchRow(
-            title=_("Vibrate for notifications"),
-            subtitle=_("Feel a vibration when a new notification arrives."),
-        )
-        notification_enabled.add_prefix(
-            Gtk.Image(icon_name="preferences-system-notifications-symbolic")
-        )
-        self.settings.bind(
-            "notification-haptics-enabled", notification_enabled, "active",
-            Gio.SettingsBindFlags.DEFAULT,
-        )
-        notifications.add(notification_enabled)
-        page.add(notifications)
-        return page
+        return group
 
     def _haptics_strength_selected(self, row, _param):
         self.settings.set_int("keyboard-haptics-strength", row.get_selected() + 1)

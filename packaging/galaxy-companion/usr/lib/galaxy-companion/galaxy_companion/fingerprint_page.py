@@ -39,7 +39,9 @@ class FingerprintPage(Adw.PreferencesPage):
         link.set_markup(_("You can also manage these settings from <a href=\"ubuntu-settings\">Settings</a>."))
         link.connect("activate-link", self.open_settings)
         intro.add(link)
-        self.add(intro)
+        # The link opens GNOME Settings' Users page; elsewhere there is none.
+        if GLib.find_program_in_path("gnome-control-center") is not None:
+            self.add(intro)
 
         self.saved = Adw.PreferencesGroup(title=_("Saved fingerprints"))
         self.add_button = Gtk.Button(label=_("Add fingerprint"), css_classes=["suggested-action"], valign=Gtk.Align.CENTER, sensitive=False)
