@@ -36,7 +36,7 @@ class FingerprintPage(Adw.PreferencesPage):
 
         intro = Adw.PreferencesGroup(title=_("Fingerprint"))
         link = Gtk.Label(xalign=0, wrap=True, use_markup=True)
-        link.set_markup(_("You can also manage these settings from <a href=\"ubuntu-settings\">Ubuntu Settings</a>."))
+        link.set_markup(_("You can also manage these settings from <a href=\"ubuntu-settings\">Settings</a>."))
         link.connect("activate-link", self.open_settings)
         intro.add(link)
         self.add(intro)
@@ -118,7 +118,7 @@ class FingerprintPage(Adw.PreferencesPage):
         self.delete_buttons = []
         self.saved.set_description(_("{count} of {maximum} fingerprints registered").format(count=len(self.prints), maximum=MAX_PRINTS))
         if not self.prints:
-            row = Adw.ActionRow(title=_("No fingerprints yet"), subtitle=_("Add a finger to use fingerprint login in Ubuntu."))
+            row = Adw.ActionRow(title=_("No fingerprints yet"), subtitle=_("Add a finger to use fingerprint login."))
             row.add_prefix(Gtk.Image(icon_name="auth-fingerprint-symbolic"))
             self.saved.add(row)
             self.rows.append(row)
@@ -175,7 +175,7 @@ class FingerprintPage(Adw.PreferencesPage):
         self.choosing = True
         dialog = Adw.MessageDialog(transient_for=self.window, modal=True,
             heading=_("Delete {finger}?").format(finger=finger_label(finger)),
-            body=_("This removes this fingerprint from Companion and Ubuntu login. Your other fingerprints and password are not changed."))
+            body=_("This removes this fingerprint from Companion and the login screen. Your other fingerprints and password are not changed."))
         dialog.add_response("cancel", _("Cancel"))
         dialog.add_response("delete", _("Delete"))
         dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
@@ -245,7 +245,7 @@ class FingerprintPage(Adw.PreferencesPage):
             "retry": _("The reading was not clear. Lift your finger, cover the reader fully and try again."),
         }.get(state.get("feedback"), "")
         if status == "completed":
-            text = _("Ready to use in Ubuntu login and the lock screen. The reader has been released.")
+            text = _("Ready to use at login and on the lock screen. The reader has been released.")
         elif status == "matched":
             text = ""
             self.matched_finger = state.get("matched_finger")
@@ -259,7 +259,7 @@ class FingerprintPage(Adw.PreferencesPage):
         elif status == "failed":
             text = self.error_text(state.get("error"))
         elif status == "starting":
-            text = _("Ubuntu may ask for authorization. Do not touch the reader until the icon appears.")
+            text = _("The system may ask for authorization. Do not touch the reader until the icon appears.")
         self.feedback.set_label(text)
         self.feedback.set_visible(bool(text))
         for css in ("error", "success"):
@@ -284,7 +284,7 @@ class FingerprintPage(Adw.PreferencesPage):
     @staticmethod
     def error_text(error):
         if error in ("AlreadyInUse", "ClaimDevice"):
-            return _("The reader is in use. Close the fingerprint dialog in Ubuntu Settings and try again.")
+            return _("The reader is in use. Close the fingerprint dialog in Settings and try again.")
         if error in ("PermissionDenied", "NotAuthorized"):
             return _("Authorization was denied. Unlock your session and try again.")
         if error in ("NoEnrolledPrints",):
@@ -317,7 +317,7 @@ class FingerprintPage(Adw.PreferencesPage):
     def open_settings(self, _label, _uri):
         self.feedback.set_visible(True)
         if self.running:
-            self.feedback.set_label(_("Finish or cancel the current operation before opening Ubuntu Settings."))
+            self.feedback.set_label(_("Finish or cancel the current operation before opening Settings."))
             return True
         try:
             app = Gio.DesktopAppInfo.new("gnome-users-panel.desktop")
@@ -325,7 +325,7 @@ class FingerprintPage(Adw.PreferencesPage):
                 app = Gio.AppInfo.create_from_commandline("gnome-control-center system users", None, Gio.AppInfoCreateFlags.NONE)
             app.launch([], Gdk.Display.get_default().get_app_launch_context())
         except GLib.Error:
-            self.feedback.set_label(_("Could not open Ubuntu Settings."))
+            self.feedback.set_label(_("Could not open Settings."))
         return True
 
     def dispose(self):

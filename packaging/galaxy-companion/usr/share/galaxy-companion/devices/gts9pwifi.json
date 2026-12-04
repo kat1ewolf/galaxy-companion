@@ -28,7 +28,7 @@
     "sleep-mode"
   ],
   "port": {
-    "name": "Ubuntu gts9pwifi port (from the gts9uwifi port)",
+    "name": "Galaxy Tab S9+ Linux port (from the Galaxy Tab S9 Ultra port)",
     "website": "https://github.com/agcarbajo/ubuntu-galaxy-tab-s9-ultra",
     "issues": "https://github.com/agcarbajo/ubuntu-galaxy-tab-s9-ultra/issues"
   },

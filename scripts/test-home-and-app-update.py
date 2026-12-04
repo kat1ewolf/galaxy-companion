@@ -115,13 +115,19 @@ class ReleaseTests(unittest.TestCase):
             self.assertFalse(app_update.newer("0.9.0", "1:0.9.0"))
 
     def test_weekly_state(self):
-        with tempfile.TemporaryDirectory() as cache, patch.dict(os.environ, {"XDG_CACHE_HOME": cache}):
+        with tempfile.TemporaryDirectory() as cache, patch.dict(os.environ, {"XDG_CACHE_HOME": cache}), \
+                patch.object(app_update.shutil, "which", return_value="/usr/bin/dpkg-query"):
             self.assertTrue(app_update.due())
             info = {"version": "2.2.0"}
             self.assertTrue(app_update.record(info, True, now=1000))
             self.assertFalse(app_update.record(info, True, now=2000), "notifies once per version")
             self.assertFalse(app_update.due(now=2000 + 3600))
             self.assertTrue(app_update.due(now=2000 + app_update.WEEK + 1))
+
+    def test_no_weekly_check_without_dpkg(self):
+        """Releases are .deb packages: an RPM system updates the app itself."""
+        with patch.object(app_update.shutil, "which", return_value=None):
+            self.assertFalse(app_update.due(now=0))
 
     def test_only_https(self):
         with self.assertRaises(app_update.UpdateError):

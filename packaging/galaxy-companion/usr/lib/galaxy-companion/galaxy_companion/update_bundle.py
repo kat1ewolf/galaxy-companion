@@ -28,7 +28,18 @@ PARTITIONS = {name: size for name, size, _fallback in DEVICE.boot_partitions} if
 
 
 def supported():
-    return bool(REPOSITORY)
+    """Update ZIPs carry Ubuntu packages; other systems update themselves."""
+    return bool(REPOSITORY) and _apt_based()
+
+
+def _apt_based(path="/etc/os-release"):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            values = dict(line.rstrip("\n").split("=", 1) for line in handle if "=" in line)
+    except OSError:
+        return False
+    ids = {values.get("ID", "").strip('"')} | set(values.get("ID_LIKE", "").strip('"').split())
+    return bool(ids & {"ubuntu", "debian"})
 MAX_PAYLOAD = 16 * 1024**3
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_~-]{0,100}\Z")
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]*(?::arm64)?\Z")

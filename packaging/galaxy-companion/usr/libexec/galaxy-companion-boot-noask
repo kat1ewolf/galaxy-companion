@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Lets the owner switch systems without typing the password every time.
 
-On Ubuntu there is no confirmation window: the password polkit asks for *is*
+There is no confirmation window: the password polkit asks for *is*
 the confirmation.  Removing it therefore means telling polkit that an active
 local session may run the switch outright, which is done with a rule file.
 

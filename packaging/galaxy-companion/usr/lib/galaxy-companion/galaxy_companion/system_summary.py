@@ -72,9 +72,11 @@ def rows():
         uptime = _("{days} d · {hours} h · {minutes} min").format(days=days, hours=hours, minutes=minutes)
     except (IndexError, ValueError):
         pass
-    return [(_("Port version"), str(installed.get("tag") or installed.get("version") or unknown)),
+    port = installed.get("tag") or installed.get("version")
+    # Only builds installed from the port's update ZIPs record a version.
+    return [(_("Port version"), str(port))] * bool(port) + [
             (_("Kernel"), os.uname().release),
-            ("Ubuntu", release.get("PRETTY_NAME") or unknown),
+            (_("Operating system"), release.get("PRETTY_NAME") or unknown),
             (_("Processor"), cpu), (_("RAM"), memory), (_("Uptime"), uptime)]
 
 

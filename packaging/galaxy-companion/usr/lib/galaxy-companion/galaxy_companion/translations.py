@@ -399,4 +399,5 @@ TRANSLATIONS = {
     'Starts on the next restart.': ('Arranca en el próximo reinicio.', 'Démarre au prochain redémarrage.', 'Startet beim nächsten Neustart.', 'Si avvia al prossimo riavvio.', 'Arranca no próximo reinício.'),
     'In use now. {system} starts on the next restart.': ('En uso ahora. {system} arranca en el próximo reinicio.', 'Utilisé maintenant. {system} démarre au prochain redémarrage.', 'Jetzt in Verwendung. {system} startet beim nächsten Neustart.', 'In uso ora. {system} si avvia al prossimo riavvio.', 'Em uso agora. {system} arranca no próximo reinício.'),
     'Keep this system': ('Mantener este sistema', 'Garder ce système', 'Dieses System behalten', 'Mantieni questo sistema', 'Manter este sistema'),
+    'Operating system': ('Sistema operativo', 'Système d’exploitation', 'Betriebssystem', 'Sistema operativo', 'Sistema operativo'),
 }

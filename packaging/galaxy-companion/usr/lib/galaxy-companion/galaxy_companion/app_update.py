@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import urllib.parse
@@ -198,7 +199,12 @@ def save_state(value):
 
 
 def due(now=None):
-    """Whether the weekly check should ask GitHub again."""
+    """Whether the weekly check should ask GitHub again.
+
+    Releases are .deb packages; a system without dpkg gets this app from
+    its own packages instead."""
+    if shutil.which("dpkg-query") is None:
+        return False
     now = time.time() if now is None else now
     last = load_state().get("checked_at", 0)
     return not isinstance(last, (int, float)) or not 0 <= now - last < WEEK
