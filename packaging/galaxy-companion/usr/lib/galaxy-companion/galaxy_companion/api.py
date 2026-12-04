@@ -620,8 +620,20 @@ class DualBoot1(Interface):
         super().__init__(*args)
         self.status = {}
         self.reading = False
+        self.last_try = 0
         if boot_sets.available():
             GLib.idle_add(self._read)
+
+    RETRY_S = 30
+
+    def refresh(self):
+        # polkit lets only the active session read the partitions: a service
+        # started at the greeter tries again until the owner has logged in.
+        now = GLib.get_monotonic_time() // 1_000_000
+        if (boot_sets.available() and not self.status.get("sets") and not self.reading
+                and now - self.last_try >= self.RETRY_S):
+            self._read()
+        super().refresh()
 
     def _read(self, invocation=None):
         if self.reading:
@@ -629,6 +641,7 @@ class DualBoot1(Interface):
                 invocation.return_value(None)
             return False
         self.reading = True
+        self.last_try = GLib.get_monotonic_time() // 1_000_000
         try:
             process = Gio.Subprocess.new(["pkexec", boot_sets.STATUS_HELPER],
                                          Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
