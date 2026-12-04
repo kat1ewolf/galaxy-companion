@@ -32,7 +32,12 @@ class HardwareState:
 
 
 class HardwareClient(GObject.Object):
-    """Small async client; no sysfs or input path is allowed above this layer."""
+    """Small async client; no sysfs or input path is allowed above this layer.
+
+    The S Pen comes from the public Pen1 interface and vibration goes through
+    Haptics1 (docs/dbus-api.md); the rest from the service's original,
+    private interface, which only this window uses.
+    """
 
     __gsignals__ = {"state-changed": (GObject.SignalFlags.RUN_FIRST, None, ())}
 
@@ -40,6 +45,12 @@ class HardwareClient(GObject.Object):
         super().__init__()
         self.state = HardwareState()
         self.proxy = None
+        self.pen = None
+        self.haptics = None
+        for name, attribute in (("Pen1", "pen"), ("Haptics1", "haptics")):
+            Gio.DBusProxy.new_for_bus(
+                Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None, BUS_NAME, OBJECT_PATH,
+                API_PREFIX + name, None, self._api_ready, attribute)
         Gio.DBusProxy.new_for_bus(
             Gio.BusType.SESSION,
             Gio.DBusProxyFlags.NONE,
@@ -59,19 +70,37 @@ class HardwareClient(GObject.Object):
         self.proxy.connect("g-properties-changed", self._properties_changed)
         self._read_properties()
 
+    def _api_ready(self, _source, result, attribute):
+        try:
+            proxy = Gio.DBusProxy.new_for_bus_finish(result)
+        except GLib.Error:
+            return
+        setattr(self, attribute, proxy)
+        if attribute == "pen":
+            proxy.connect("g-properties-changed", self._properties_changed)
+            self._read_properties()
+
     def _properties_changed(self, *_args):
         self._read_properties()
 
-    def _value(self, name, fallback):
-        value = self.proxy.get_cached_property(name)
+    @staticmethod
+    def _cached(proxy, name, fallback):
+        value = proxy.get_cached_property(name) if proxy is not None else None
         return value.unpack() if value is not None else fallback
 
+    def _value(self, name, fallback):
+        return self._cached(self.proxy, name, fallback)
+
+    def _pen(self, name, fallback):
+        return self._cached(self.pen, name, fallback)
+
     def _read_properties(self):
+        tip = self._pen("TipDirection", "")
         self.state = HardwareState(
-            pen_state=self._value("PenState", "unavailable"),
-            pen_orientation=self._value("PenOrientation", "unknown"),
-            pen_battery=self._value("PenBattery", -1),
-            pen_charging=self._value("PenCharging", False),
+            pen_state=self._pen("State", "unavailable"),
+            pen_orientation=f"tip-{tip}" if tip else "unknown",
+            pen_battery=self._pen("Battery", -1),
+            pen_charging=self._pen("Charging", False),
             keyboard_present=self._value("KeyboardPresent", False),
             keyboard_model=self._value("KeyboardModel", ""),
             keyboard_name=self._value("KeyboardName", ""),
@@ -80,7 +109,7 @@ class HardwareClient(GObject.Object):
             button_actions_available=self._value("ButtonActionsAvailable", False),
             bluetooth_available=self._value("BluetoothAvailable", False),
             pen_bluetooth_paired=self._value("PenBluetoothPaired", False),
-            pen_bluetooth_connected=self._value("PenBluetoothConnected", False),
+            pen_bluetooth_connected=self._pen("RemoteConnected", False),
             pen_pairing_active=self._value("PenPairingActive", False),
             gesture_available=self._value("GestureAvailable", False),
             haptics_available=self._value("HapticsAvailable", False),
@@ -88,9 +117,9 @@ class HardwareClient(GObject.Object):
         self.emit("state-changed")
 
     def vibrate(self, duration_ms=80, magnitude=65535):
-        if self.proxy is None:
+        if self.haptics is None:
             return
-        self.proxy.call(
+        self.haptics.call(
             "Vibrate",
             GLib.Variant("(uu)", (duration_ms, magnitude)),
             Gio.DBusCallFlags.NONE,

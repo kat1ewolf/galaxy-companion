@@ -161,15 +161,10 @@ INTROSPECTION = """
 <node>
   <interface name="io.github.agcarbajo.GalaxyCompanion.Hardware">
     <method name="TriggerMapping"><arg name="mapping" type="s" direction="in"/><arg name="accepted" type="b" direction="out"/></method>
-    <method name="Vibrate"><arg name="duration_ms" type="u" direction="in"/><arg name="magnitude" type="u" direction="in"/><arg name="accepted" type="b" direction="out"/></method>
     <method name="SetLedSignal"><arg name="name" type="s" direction="in"/><arg name="on" type="b" direction="in"/><arg name="accepted" type="b" direction="out"/></method>
     <method name="PreviewLed"><arg name="rule" type="s" direction="in"/><arg name="accepted" type="b" direction="out"/></method>
     <method name="BeginKeyboardCapture"/>
     <method name="FinishKeyboardCapture"><arg name="report" type="s" direction="out"/></method>
-    <property name="PenState" type="s" access="read"/>
-    <property name="PenOrientation" type="s" access="read"/>
-    <property name="PenBattery" type="i" access="read"/>
-    <property name="PenCharging" type="b" access="read"/>
     <property name="KeyboardPresent" type="b" access="read"/>
     <property name="KeyboardModel" type="s" access="read"/>
     <property name="KeyboardName" type="s" access="read"/>
@@ -178,7 +173,6 @@ INTROSPECTION = """
     <property name="ButtonActionsAvailable" type="b" access="read"/>
     <property name="BluetoothAvailable" type="b" access="read"/>
     <property name="PenBluetoothPaired" type="b" access="read"/>
-    <property name="PenBluetoothConnected" type="b" access="read"/>
     <property name="PenPairingActive" type="b" access="read"/>
     <property name="GestureAvailable" type="b" access="read"/>
     <property name="HapticsAvailable" type="b" access="read"/>
@@ -207,14 +201,15 @@ class State:
     HapticsAvailable: bool = False
 
 
+# The properties of the original, private interface: Galaxy Companion's own
+# window only.  The S Pen is published through Pen1 and vibration through
+# Haptics1 (docs/dbus-api.md), so they are not repeated here.
 SIGNATURES = {
-    "PenState": "s", "PenOrientation": "s", "PenBattery": "i",
-    "PenCharging": "b", "KeyboardPresent": "b", "KeyboardModel": "s",
+    "KeyboardPresent": "b", "KeyboardModel": "s",
     "KeyboardName": "s", "RemappingAvailable": "b",
     "LastSpecialKey": "s", "ButtonActionsAvailable": "b",
     "BluetoothAvailable": "b",
     "PenBluetoothPaired": "b",
-    "PenBluetoothConnected": "b",
     "PenPairingActive": "b",
     "GestureAvailable": "b",
     "HapticsAvailable": "b",
@@ -1812,9 +1807,9 @@ class HardwareService:
         if self.connection is None:
             return
         changed = {
-            field.name: GLib.Variant(SIGNATURES[field.name], getattr(new_state, field.name))
-            for field in fields(State)
-            if getattr(new_state, field.name) != getattr(old_state, field.name)
+            name: GLib.Variant(signature, getattr(new_state, name))
+            for name, signature in SIGNATURES.items()
+            if getattr(new_state, name) != getattr(old_state, name)
         }
         if changed:
             self.connection.emit_signal(
@@ -1861,18 +1856,6 @@ class HardwareService:
             if accepted:
                 self.led.show_preview(rule)
             invocation.return_value(GLib.Variant("(b)", (accepted,)))
-        elif method == "Vibrate":
-            duration_ms, magnitude = params.unpack()
-            # Version 1 of the live Shell extension may remain cached until
-            # logout. Translate its three keyboard pulse tokens in the
-            # service so stronger feedback applies immediately as well as on
-            # the next graphical session.
-            duration_ms = {8: 24, 14: 42, 22: 66}.get(
-                duration_ms, duration_ms
-            )
-            invocation.return_value(GLib.Variant(
-                "(b)", (self.haptics.vibrate(duration_ms, magnitude),)
-            ))
 
     def get_property(self, _connection, _sender, _path, _interface, name):
         return GLib.Variant(SIGNATURES[name], getattr(self.state, name))

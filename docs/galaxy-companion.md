@@ -109,7 +109,8 @@ unfinished and must be validated with its future release.
 
 - The GTK4/libadwaita window uses only GSettings and D-Bus.
 - `galaxy-companion-hardware.service` detects the capabilities present and
-  publishes `io.github.agcarbajo.GalaxyCompanion.Hardware`.
+  publishes `io.github.agcarbajo.GalaxyCompanion.Hardware` (see
+  `docs/dbus-api.md`).
 - `galaxy-companion-spen-pairing.service` reproduces the pairing the dock starts
   when the pen goes in, authorises only a SPEN carrying both Samsung UUIDs, and
   exposes the privileged control that connects or disconnects its remote
@@ -215,8 +216,8 @@ while the pen is inserted. It distinguishes an unpaired pen, a saved bond that
 is reconnecting, a connected link whose GATT has not passed a live operation,
 and a link ready for air gestures or the selected pointer mode. A BlueZ
 `Connected` flag alone is never labelled ready. Disabling the remote option or
-Bluetooth has its own explicit status. The hardware service now publishes the
-paired and connected flags independently of `PenState=docked`; it continues to
+Bluetooth has its own explicit status. The hardware service publishes the
+paired and connected flags independently of whether the pen is docked; it continues to
 derive readiness from the existing successful GATT check.
 
 After remote features have been off for at least 15 seconds, re-enabling them
@@ -368,7 +369,8 @@ a quick settings toggle. See [dual-boot.md](dual-boot.md).
 The stock firmware describes a COINDC motor enabled through TLMM GPIO18. The
 mainline DTS registers it with `gpio-vibrator`, which publishes an `FF_RUMBLE`
 evdev device. The hardware service is the only thing that opens that node, and
-it offers the `Vibrate` D-Bus method.
+it offers vibration through the `Haptics1` D-Bus interface
+(`docs/dbus-api.md`).
 
 GNOME Shell 46 offers no generic haptics preference for its on-screen keyboard.
 The bundled extension watches only touch presses on `keyboard-key` actors and
@@ -519,9 +521,10 @@ gdbus introspect --session \
   --only-properties
 ```
 
-The main states are `PenState`, `PenBattery`, `KeyboardPresent`,
-`KeyboardModel`, `RemappingAvailable`, `GestureAvailable` and
-`HapticsAvailable`.
+The S Pen is on `Pen1` (`State`, `Battery`, `Docked`); the keyboard cover and
+feature flags (`KeyboardPresent`, `KeyboardModel`, `RemappingAvailable`,
+`GestureAvailable`, `HapticsAvailable`) on the original `Hardware`
+interface.
 
 ## Auto-rotation and virtual devices
 

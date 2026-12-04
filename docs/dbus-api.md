@@ -35,23 +35,22 @@ another. No client reads sysfs or root-owned files itself.
 Types are D-Bus signatures: `b` boolean, `u` uint32, `i` int32, `t` uint64,
 `s` string, `as` array of strings, `(iiii)` a struct of four int32.
 
-## io.github.agcarbajo.GalaxyCompanion.Hardware *(exists)*
+## io.github.agcarbajo.GalaxyCompanion.Hardware *(private)*
 
-The interface the service has today. It stays for compatibility; its
-properties move into the versioned interfaces below as those are added.
+The service's original interface, now used only by the Galaxy Companion
+window for things no desktop integration needs: button actions, the
+notification LED, keyboard-cover diagnostics and S Pen pairing. It is not
+versioned and may change with the app; integrations use the versioned
+interfaces below. Its S Pen properties and `Vibrate` were removed after
+`Pen1` and `Haptics1` replaced them.
 
 | Member | Kind | Signature | Meaning |
 |---|---|---|---|
 | `TriggerMapping` | method | `s → b` | Run a configured button action by name |
-| `Vibrate` | method | `u duration_ms, u magnitude → b` | One vibration pulse |
 | `SetLedSignal` | method | `s name, b on → b` | Turn a notification-LED signal on or off |
 | `PreviewLed` | method | `s rule → b` | Show an LED rule once |
 | `BeginKeyboardCapture` / `FinishKeyboardCapture` | method | `→` / `→ s report` | Keyboard-cover diagnostics |
-| `PenState` | property | `s` | Silo state: `docked`, `undocked`, `unknown` |
-| `PenOrientation` | property | `s` | Edge the pen went into |
-| `PenBattery` | property | `i` | Percent, `-1` unknown |
-| `PenCharging` | property | `b` | |
-| `PenBluetoothPaired` / `PenBluetoothConnected` / `PenPairingActive` | property | `b` | S Pen remote over Bluetooth |
+| `PenBluetoothPaired` / `PenPairingActive` | property | `b` | S Pen remote pairing |
 | `KeyboardPresent`, `KeyboardModel`, `KeyboardName`, `RemappingAvailable`, `LastSpecialKey` | property | `b s s b s` | Keyboard cover |
 | `ButtonActionsAvailable`, `BluetoothAvailable`, `GestureAvailable`, `HapticsAvailable` | property | `b` | Feature availability |
 
@@ -212,7 +211,9 @@ desktop.
 The Galaxy Companion window is a client too (`hardware.ApiInterface`): its
 Flashlight page and its charge-limit and fast-charging switches go through
 `Flashlight1` and `Battery1`, and follow changes other programs make. Without
-the service they fall back to their own modules. The window's Dualboot page
+the service they fall back to their own modules. Its S Pen readings come from
+`Pen1` and its vibration goes through `Haptics1`; the original `Hardware`
+interface keeps only what the window alone uses. The window's Dualboot page
 still reads the boot status itself, because it shows more than `DualBoot1`
 does (storage use, the password setting).
 
@@ -221,6 +222,5 @@ Next:
   does it). The on-screen keyboard haptics extension stays on its own
   low-latency system service (`KeyboardFeedback`), which also works at the
   lock screen.
-- Retire the old `Hardware` properties once nothing reads them.
 - Run the generic overlay on Hyprland and check the output rotation and the
   timing.

@@ -174,6 +174,27 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(self.wait(lambda: page.switch.get_active() and page.scale.get_value() == 120))
         self.call("Flashlight1", "Off")
 
+    def test_window_client_reads_the_pen_from_pen1(self):
+        """The window's HardwareClient: the S Pen from Pen1, vibration
+        through Haptics1 (the original interface no longer has either)."""
+        from galaxy_companion.hardware import HardwareClient
+        client = HardwareClient()
+        self.state.PenState, self.state.PenOrientation = "docked", "tip-right"
+        self.state.PenBattery, self.state.PenCharging = 64, True
+        self.api.refresh()
+        self.assertTrue(self.wait(lambda: client.state.pen_state == "docked"), client.state)
+        self.assertEqual(client.state.pen_orientation, "tip-right")
+        self.assertEqual(client.state.pen_battery, 64)
+        self.assertTrue(client.state.pen_charging)
+        self.assertTrue(self.wait(lambda: client.haptics is not None))
+        before = len(self.pulses)
+        client.vibrate(30, 40000)
+        self.assertTrue(self.wait(lambda: len(self.pulses) > before))
+        self.assertEqual(self.pulses[-1], (30, 40000))
+        self.state.PenState, self.state.PenOrientation = "unpaired", "unknown"
+        self.state.PenBattery, self.state.PenCharging = -1, False
+        self.api.refresh()
+
     def test_changes_are_signalled(self):
         seen = []
         sub = self.client.signal_subscribe(
