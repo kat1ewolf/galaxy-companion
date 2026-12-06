@@ -20,6 +20,8 @@ from .flashlight_page import FlashlightPage
 from . import adb
 from . import sleep_mode
 from . import speaker_protection
+from . import equalizer
+from .sound_page import SoundPage
 from .developer_page import DeveloperPage
 from .navigation import Navigation
 from .fingerprint_page import FingerprintPage
@@ -258,6 +260,10 @@ class CompanionWindow(Adw.ApplicationWindow):
             self.fingerprint_page = FingerprintPage(self)
             self.view_stack.add_titled_with_icon(
                 self.fingerprint_page, "fingerprint", _("Fingerprint"), "auth-fingerprint-symbolic"
+            )
+        if equalizer.available():
+            self.view_stack.add_titled_with_icon(
+                SoundPage(self), "sound", _("Sound"), "audio-speakers-symbolic"
             )
         if has("battery") and battery_info.available():
             self.view_stack.add_titled_with_icon(
