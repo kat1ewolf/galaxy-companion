@@ -8,17 +8,21 @@ once when turned on, and "Revoke USB debugging authorisations".
 Sleep is shown when the profile lists `sleep-mode` and the kernel offers both
 light and deep sleep: one switch, confirmed when turned on, that lets the
 tablet use deep sleep (see sleep_mode.py for why it is off).
+
+Speaker protection is shown where the port ships its service: whether the
+amplifiers' DSP protection runs with this tablet's factory calibration, or
+why not (speaker_protection.py).  Read-only.
 """
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from . import adb, sleep_mode
+from . import adb, sleep_mode, speaker_protection
 from .i18n import _
 
 REFRESH_SECONDS = 5
 
 
 class DeveloperPage(Adw.PreferencesPage):
-    def __init__(self, window, debugging=True, sleep=False):
+    def __init__(self, window, debugging=True, sleep=False, speakers=False):
         super().__init__()
         self.window = window
         self.set_margin_top(18)
@@ -27,10 +31,13 @@ class DeveloperPage(Adw.PreferencesPage):
         self.applying = False
         self.debugging = debugging
         self.sleep = sleep
+        self.speakers = speakers
         if debugging:
             self.add(self._debugging_group())
         if sleep:
             self.add(self._sleep_group())
+        if speakers:
+            self.add(self._speakers_group())
         self._refresh()
         self.connect("map", self._mapped)
         self.connect("unmap", self._unmapped)
@@ -93,6 +100,28 @@ class DeveloperPage(Adw.PreferencesPage):
         group.add(self.sleep_state_row)
         return group
 
+    def _speakers_group(self):
+        group = Adw.PreferencesGroup(
+            title=_("Speaker protection"),
+            description=_("The amplifiers' DSP protection, which keeps the speakers within "
+                          "safe temperature and movement using this tablet's factory "
+                          "calibration."))
+        self.speaker_state_row = Adw.ActionRow(title=_("Calibration"), use_markup=False)
+        self.speaker_state_row.add_prefix(Gtk.Image(icon_name="audio-speakers-symbolic"))
+        self.speaker_state_label = Gtk.Label(css_classes=["dim-label"], valign=Gtk.Align.CENTER)
+        self.speaker_state_row.add_suffix(self.speaker_state_label)
+        group.add(self.speaker_state_row)
+        self.speaker_rows = {}
+        for amp, title in zip(speaker_protection.AMPS,
+                              (_("Rear left speaker"), _("Front left speaker"),
+                               _("Rear right speaker"), _("Front right speaker"))):
+            row = Adw.ActionRow(title=title, use_markup=False)
+            label = Gtk.Label(css_classes=["dim-label", "numeric"], valign=Gtk.Align.CENTER)
+            row.add_suffix(label)
+            self.speaker_rows[amp] = (row, label)
+            group.add(row)
+        return group
+
     # -- state ---------------------------------------------------------------
 
     def _mapped(self, *_args):
@@ -111,7 +140,39 @@ class DeveloperPage(Adw.PreferencesPage):
             self._refresh_sleep()
         if self.debugging:
             self._refresh_debugging()
+        if self.speakers:
+            self._refresh_speakers()
         return True
+
+    def _refresh_speakers(self):
+        status = speaker_protection.read_status()
+        live = speaker_protection.read_live()
+        state, detail = speaker_protection.summarise(status, live)
+        label, subtitle = {
+            speaker_protection.WORKING: (_("Working"), _("Applied on all four speakers")),
+            speaker_protection.PENDING: (_("Loaded"), _("Confirmed once some sound has played")),
+            speaker_protection.DEFAULT: (_("Not applied"),
+                                         _("The firmware is using its default calibration: "
+                                           "{speakers}").format(speakers=detail)),
+            speaker_protection.NOT_FOUND: (_("Not found"),
+                                           _("No factory calibration on this tablet; "
+                                             "the speakers stay unprotected and capped")),
+            speaker_protection.IMPLAUSIBLE: (_("Not plausible"),
+                                             _("{detail}; the speakers stay unprotected "
+                                               "and capped").format(detail=detail)),
+            speaker_protection.NOT_RUNNING: (_("Not running"), detail),
+        }[state]
+        self.speaker_state_label.set_label(label)
+        self.speaker_state_row.set_subtitle(subtitle)
+        active = status is not None and status.get("state") == "active"
+        for amp, (row, value) in self.speaker_rows.items():
+            row.set_visible(active)
+            report = live.get(amp, {})
+            set_status, selected = report.get("set_status"), report.get("r_selected")
+            value.set_label({2: _("Applied"), 1: _("Default"), 0: _("Not yet confirmed")}.get(
+                set_status, _("Unknown")))
+            row.set_subtitle(_("Resistance code {value}").format(value=selected)
+                             if set_status == 2 and selected else "")
 
     def _refresh_sleep(self):
         self.applying = True

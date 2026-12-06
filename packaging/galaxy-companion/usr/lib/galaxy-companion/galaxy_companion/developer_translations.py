@@ -193,4 +193,79 @@ TRANSLATIONS = {
         "Ruhezustand konnte nicht geändert werden",
         "Impossibile modificare la modalità di sospensione",
         "Não foi possível alterar o modo de suspensão"),
+    # Speaker protection (speaker_protection.py)
+    "Speaker protection": ("Protección de los altavoces", "Protection des haut-parleurs",
+                           "Lautsprecherschutz", "Protezione degli altoparlanti",
+                           "Proteção dos altifalantes"),
+    "The amplifiers' DSP protection, which keeps the speakers within safe temperature and "
+    "movement using this tablet's factory calibration.": (
+        "La protección DSP de los amplificadores, que mantiene la temperatura y el movimiento "
+        "de los altavoces dentro de límites seguros con la calibración de fábrica de esta tableta.",
+        "La protection DSP des amplificateurs, qui maintient la température et le mouvement des "
+        "haut-parleurs dans des limites sûres grâce à l’étalonnage d’usine de cette tablette.",
+        "Der DSP-Schutz der Verstärker, der Temperatur und Auslenkung der Lautsprecher mit der "
+        "Werkskalibrierung dieses Tablets in sicheren Grenzen hält.",
+        "La protezione DSP degli amplificatori, che mantiene temperatura e movimento degli "
+        "altoparlanti entro limiti sicuri con la calibrazione di fabbrica di questo tablet.",
+        "A proteção DSP dos amplificadores, que mantém a temperatura e o movimento dos "
+        "altifalantes dentro de limites seguros com a calibração de fábrica deste tablet."),
+    "Calibration": ("Calibración", "Étalonnage", "Kalibrierung", "Calibrazione", "Calibração"),
+    "Rear left speaker": ("Altavoz trasero izquierdo", "Haut-parleur arrière gauche",
+                          "Lautsprecher hinten links", "Altoparlante posteriore sinistro",
+                          "Altifalante traseiro esquerdo"),
+    "Front left speaker": ("Altavoz delantero izquierdo", "Haut-parleur avant gauche",
+                           "Lautsprecher vorne links", "Altoparlante anteriore sinistro",
+                           "Altifalante dianteiro esquerdo"),
+    "Rear right speaker": ("Altavoz trasero derecho", "Haut-parleur arrière droit",
+                           "Lautsprecher hinten rechts", "Altoparlante posteriore destro",
+                           "Altifalante traseiro direito"),
+    "Front right speaker": ("Altavoz delantero derecho", "Haut-parleur avant droit",
+                            "Lautsprecher vorne rechts", "Altoparlante anteriore destro",
+                            "Altifalante dianteiro direito"),
+    "Working": ("Funcionando", "Actif", "Aktiv", "In funzione", "A funcionar"),
+    "Applied on all four speakers": ("Aplicada en los cuatro altavoces",
+                                     "Appliqué aux quatre haut-parleurs",
+                                     "Auf alle vier Lautsprecher angewendet",
+                                     "Applicata a tutti e quattro gli altoparlanti",
+                                     "Aplicada aos quatro altifalantes"),
+    "Loaded": ("Cargada", "Chargé", "Geladen", "Caricata", "Carregada"),
+    "Confirmed once some sound has played": (
+        "Se confirma cuando haya sonado algo", "Confirmé dès qu’un son a été joué",
+        "Wird bestätigt, sobald etwas abgespielt wurde",
+        "Confermata dopo la riproduzione di un suono",
+        "Confirmada depois de reproduzir algum som"),
+    "Not applied": ("No aplicada", "Non appliqué", "Nicht angewendet", "Non applicata",
+                    "Não aplicada"),
+    "The firmware is using its default calibration: {speakers}": (
+        "El firmware usa su calibración predeterminada: {speakers}",
+        "Le micrologiciel utilise son étalonnage par défaut : {speakers}",
+        "Die Firmware verwendet ihre Standardkalibrierung: {speakers}",
+        "Il firmware usa la calibrazione predefinita: {speakers}",
+        "O firmware está a usar a calibração predefinida: {speakers}"),
+    "No factory calibration on this tablet; the speakers stay unprotected and capped": (
+        "Esta tableta no tiene calibración de fábrica; los altavoces siguen sin protección y "
+        "limitados",
+        "Aucun étalonnage d’usine sur cette tablette ; les haut-parleurs restent sans protection "
+        "et limités",
+        "Keine Werkskalibrierung auf diesem Tablet; die Lautsprecher bleiben ungeschützt und "
+        "begrenzt",
+        "Nessuna calibrazione di fabbrica su questo tablet; gli altoparlanti restano senza "
+        "protezione e limitati",
+        "Este tablet não tem calibração de fábrica; os altifalantes ficam sem proteção e "
+        "limitados"),
+    "Not plausible": ("No plausible", "Non plausible", "Nicht plausibel", "Non plausibile",
+                      "Não plausível"),
+    "{detail}; the speakers stay unprotected and capped": (
+        "{detail}; los altavoces siguen sin protección y limitados",
+        "{detail} ; les haut-parleurs restent sans protection et limités",
+        "{detail}; die Lautsprecher bleiben ungeschützt und begrenzt",
+        "{detail}; gli altoparlanti restano senza protezione e limitati",
+        "{detail}; os altifalantes ficam sem proteção e limitados"),
+    "Applied": ("Aplicada", "Appliqué", "Angewendet", "Applicata", "Aplicada"),
+    "Default": ("Predeterminada", "Par défaut", "Standard", "Predefinita", "Predefinida"),
+    "Not yet confirmed": ("Aún sin confirmar", "Pas encore confirmé", "Noch nicht bestätigt",
+                          "Non ancora confermata", "Ainda não confirmada"),
+    "Resistance code {value}": ("Código de resistencia {value}", "Code de résistance {value}",
+                                "Widerstandscode {value}", "Codice di resistenza {value}",
+                                "Código de resistência {value}"),
 }

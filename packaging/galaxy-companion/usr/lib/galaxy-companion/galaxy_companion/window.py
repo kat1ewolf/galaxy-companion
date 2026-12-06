@@ -19,6 +19,7 @@ from . import gnome
 from .flashlight_page import FlashlightPage
 from . import adb
 from . import sleep_mode
+from . import speaker_protection
 from .developer_page import DeveloperPage
 from .navigation import Navigation
 from .fingerprint_page import FingerprintPage
@@ -275,9 +276,10 @@ class CompanionWindow(Adw.ApplicationWindow):
             )
         debugging = has("adb") and adb.available()
         sleep = has("sleep-mode") and sleep_mode.available()
-        if debugging or sleep:
+        speakers = speaker_protection.available()
+        if debugging or sleep or speakers:
             self.view_stack.add_titled_with_icon(
-                DeveloperPage(self, debugging=debugging, sleep=sleep), "developer",
+                DeveloperPage(self, debugging=debugging, sleep=sleep, speakers=speakers), "developer",
                 _("Developer"), "applications-engineering-symbolic"
             )
         if other_page.has_options():
