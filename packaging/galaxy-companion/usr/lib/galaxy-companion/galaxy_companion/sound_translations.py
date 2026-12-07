@@ -6,6 +6,8 @@ Preset names follow the equalizer wording phones use in each language.
 
 TRANSLATIONS = {
     "Sound": ("Sonido", "Son", "Ton", "Suono", "Som"),
+    "Sound & vibration": ("Sonido y vibración", "Son et vibration", "Ton und Vibration",
+                          "Suono e vibrazione", "Som e vibração"),
     "Equalizer": ("Ecualizador", "Égaliseur", "Equalizer", "Equalizzatore", "Equalizador"),
     "How the built-in speakers sound. Headphones and Bluetooth are not changed.": (
         "Cómo suenan los altavoces integrados. Los auriculares y el Bluetooth no cambian.",

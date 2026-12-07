@@ -240,9 +240,14 @@ class CompanionWindow(Adw.ApplicationWindow):
             self.view_stack.add_titled_with_icon(
                 self._keyboard_page(), "keyboard", _("Cover keyboard"), "input-keyboard-symbolic"
             )
-        if has("haptics"):
+        # Sound & vibration: the speaker equalizer first, then vibration.
+        if equalizer.available() or has("haptics"):
+            sound = SoundPage(self) if equalizer.available() else self._page()
+            if has("haptics"):
+                for group in self._haptics_groups():
+                    sound.add(group)
             self.view_stack.add_titled_with_icon(
-                self._haptics_page(), "haptics", _("Haptics"), "phone-symbolic"
+                sound, "sound", _("Sound & vibration"), "audio-speakers-symbolic"
             )
         if has("flashlight") and flashlight.available():
             self.view_stack.add_titled_with_icon(
@@ -260,10 +265,6 @@ class CompanionWindow(Adw.ApplicationWindow):
             self.fingerprint_page = FingerprintPage(self)
             self.view_stack.add_titled_with_icon(
                 self.fingerprint_page, "fingerprint", _("Fingerprint"), "auth-fingerprint-symbolic"
-            )
-        if equalizer.available():
-            self.view_stack.add_titled_with_icon(
-                SoundPage(self), "sound", _("Sound"), "audio-speakers-symbolic"
             )
         if has("battery") and battery_info.available():
             self.view_stack.add_titled_with_icon(
@@ -974,9 +975,8 @@ class CompanionWindow(Adw.ApplicationWindow):
         self.gesture_group.set_visible(enabled and not pointer)
         self.pointer_group.set_visible(enabled and pointer)
 
-    def _haptics_page(self):
-        page = self._page()
-        notifications = Adw.PreferencesGroup(title=_("Notifications"))
+    def _haptics_groups(self):
+        notifications = Adw.PreferencesGroup(title=_("Vibration"))
         notification_enabled = Adw.SwitchRow(
             title=_("Vibrate for notifications"),
             subtitle=_("Feel a vibration when a new notification arrives."),
@@ -989,8 +989,7 @@ class CompanionWindow(Adw.ApplicationWindow):
             Gio.SettingsBindFlags.DEFAULT,
         )
         notifications.add(notification_enabled)
-        page.add(notifications)
-        return page
+        return [notifications]
 
     # -- GNOME ------------------------------------------------------------------
 
