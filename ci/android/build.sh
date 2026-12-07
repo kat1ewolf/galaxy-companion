@@ -1,5 +1,6 @@
 #!/bin/bash
-# Build the Android Dualboot app and run its unit tests in Docker.
+# Build the Android Dualboot app and run its unit tests in a container
+# (Docker, or Podman where there is no Docker; ENGINE overrides).
 #   ci/android/build.sh                      debug APK + tests
 #   ci/android/build.sh assembleRelease      release APK, signed when
 #     DUALBOOT_SIGNING names the signing properties file (see docs/dual-boot.md)
@@ -7,7 +8,9 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 image=galaxy-companion-android
-docker build -q -t "$image" "$repo/ci/android" >/dev/null
+engine=${ENGINE:-$(command -v docker || command -v podman)}
+[ -n "$engine" ] || { echo "neither docker nor podman is installed" >&2; exit 1; }
+"$engine" build -q -t "$image" "$repo/ci/android" >/dev/null
 signing=()
 if [ -n "${DUALBOOT_SIGNING:-}" ]; then
 	dir=$(cd "$(dirname "$DUALBOOT_SIGNING")" && pwd)
@@ -15,6 +18,6 @@ if [ -n "${DUALBOOT_SIGNING:-}" ]; then
 fi
 tasks=("$@")
 [ ${#tasks[@]} -gt 0 ] || tasks=(assembleDebug)
-docker run --rm -v "$repo":/src -v galaxy-companion-gradle:/root/.gradle ${signing[@]+"${signing[@]}"} \
+"$engine" run --rm -v "$repo":/src -v galaxy-companion-gradle:/root/.gradle ${signing[@]+"${signing[@]}"} \
 	-w /src/android/dualboot "$image" \
 	gradle --no-daemon --console=plain "${tasks[@]}" testDebugUnitTest

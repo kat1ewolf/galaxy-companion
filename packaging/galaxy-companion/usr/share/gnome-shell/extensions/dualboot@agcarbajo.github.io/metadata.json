@@ -3,6 +3,6 @@
   "name": "Dual boot",
   "description": "Restart into the other system installed on this device from the quick settings.",
   "shell-version": ["45", "46", "47", "48", "50", "51"],
-  "url": "https://github.com/agcarbajo/galaxy-companion",
+  "url": "https://github.com/kat1ewolf/galaxy-companion",
   "version": 1
 }

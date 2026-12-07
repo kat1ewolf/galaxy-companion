@@ -5,7 +5,7 @@
 <policyconfig>
 
   <vendor>Galaxy Companion</vendor>
-  <vendor_url>https://github.com/agcarbajo/galaxy-companion</vendor_url>
+  <vendor_url>https://github.com/kat1ewolf/galaxy-companion</vendor_url>
 
   <!-- Reading the boot partitions decides what the window shows, so it runs on
        every open.  It changes nothing, so it does not deserve a password

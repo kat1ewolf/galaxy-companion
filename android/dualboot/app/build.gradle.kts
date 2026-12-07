@@ -70,7 +70,9 @@ android {
 	compileSdk = 35
 
 	defaultConfig {
-		applicationId = "io.github.agcarbajo.galaxycompanion.dualboot"
+		// This fork's own id: it is signed with its own key, and Android
+		// refuses an APK whose id is installed with another signer.
+		applicationId = "io.github.kat1ewolf.galaxycompanion.dualboot"
 		// Android 10: the oldest Android a supported Galaxy still runs.
 		minSdk = 29
 		targetSdk = 35

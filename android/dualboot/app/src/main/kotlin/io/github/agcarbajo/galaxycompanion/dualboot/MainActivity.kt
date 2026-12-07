@@ -721,7 +721,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                 )
                 TextButton(onClick = {
-                    uriHandler.openUri("https://github.com/agcarbajo/galaxy-companion")
+                    uriHandler.openUri("https://github.com/kat1ewolf/galaxy-companion")
                 }) {
                     Text(stringResource(R.string.about_project_link))
                 }

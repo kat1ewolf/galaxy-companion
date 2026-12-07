@@ -9,7 +9,7 @@
 -->
 <policyconfig>
   <vendor>Galaxy Companion</vendor>
-  <vendor_url>https://github.com/agcarbajo/galaxy-companion</vendor_url>
+  <vendor_url>https://github.com/kat1ewolf/galaxy-companion</vendor_url>
 
   <action id="io.github.agcarbajo.GalaxyCompanion.charge-limit">
     <description>Change the battery charge limit or fast charging</description>

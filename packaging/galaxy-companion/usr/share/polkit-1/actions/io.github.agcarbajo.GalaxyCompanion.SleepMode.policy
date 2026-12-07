@@ -10,7 +10,7 @@
 -->
 <policyconfig>
   <vendor>Galaxy Companion</vendor>
-  <vendor_url>https://github.com/agcarbajo/galaxy-companion</vendor_url>
+  <vendor_url>https://github.com/kat1ewolf/galaxy-companion</vendor_url>
 
   <action id="io.github.agcarbajo.GalaxyCompanion.sleep-mode">
     <description>Choose light or deep sleep</description>

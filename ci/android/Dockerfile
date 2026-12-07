@@ -1,6 +1,6 @@
 # Builds and unit-tests the Android Dualboot app.  amd64 on purpose: Google
 # publishes aapt2 for Linux only on x86_64.
-FROM --platform=linux/amd64 eclipse-temurin:17-jdk-jammy
+FROM --platform=linux/amd64 docker.io/library/eclipse-temurin:17-jdk-jammy
 
 ENV ANDROID_HOME=/opt/android-sdk \
     GRADLE_VERSION=8.10.2

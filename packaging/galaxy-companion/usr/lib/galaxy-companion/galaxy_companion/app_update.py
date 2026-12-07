@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import DEBIAN_VERSION, EPOCH, VERSION
 
-REPOSITORY = "agcarbajo/galaxy-companion"
+REPOSITORY = "kat1ewolf/galaxy-companion"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 PACKAGE = "galaxy-companion"
 HELPER = "/usr/libexec/galaxy-companion-self-update"

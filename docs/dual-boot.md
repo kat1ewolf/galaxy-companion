@@ -220,7 +220,7 @@ does the whole release:
 
 Debug builds are signed with the build machine's debug key. A debug build
 does not update over a release build, or the other way round, without
-uninstalling first. The app id is `io.github.agcarbajo.galaxycompanion.dualboot`.
+uninstalling first. The app id is `io.github.kat1ewolf.galaxycompanion.dualboot`.
 On the Tab it replaces the port's older `com.gts9u.bootswitcher`, which can be
 uninstalled.
 

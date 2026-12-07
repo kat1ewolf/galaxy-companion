@@ -25,7 +25,7 @@ import org.json.JSONObject
  * Android asks for confirmation the way it does for any app update.
  */
 object AppUpdate {
-    const val REPOSITORY = "agcarbajo/galaxy-companion"
+    const val REPOSITORY = "kat1ewolf/galaxy-companion"
     private const val API = "https://api.github.com/repos/$REPOSITORY/releases/latest"
     private val ASSET = Regex("galaxy-companion-dualboot_([0-9]+\\.[0-9]+\\.[0-9]+)\\.apk")
     private const val SUMS = "SHA256SUMS"

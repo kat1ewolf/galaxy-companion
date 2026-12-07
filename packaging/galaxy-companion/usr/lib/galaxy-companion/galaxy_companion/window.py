@@ -70,7 +70,7 @@ KEYS = (
     ("fn-f11", "Fn + F11", N_("Volume up by default")),
 )
 
-PROJECT_URL = "https://github.com/agcarbajo/galaxy-companion"
+PROJECT_URL = "https://github.com/kat1ewolf/galaxy-companion"
 # The device icons ship in the package's icon directory, which is the system
 # one once installed and needs adding when running from a checkout.
 ICONS = Path(__file__).resolve().parents[3] / "share" / "icons"
