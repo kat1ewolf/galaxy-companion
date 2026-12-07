@@ -4,7 +4,7 @@ Native GNOME settings app for Samsung Galaxy tablets and phones running a
 mainline Linux kernel. Its main target is the
 [Fedora port for the Galaxy Tab S9+ Wi-Fi](https://github.com/kat1ewolf/fedora-galaxy-tab-s9-plus).
 
-<img width="1082" height="882" alt="image" src="https://github.com/user-attachments/assets/aad82912-213a-44b0-af1f-35359322b405" />
+![galaxy companion](docs/companion.png)
 
 It shows a page for each piece of hardware the device has, and a home page
 with the device name, model, processor and memory:
