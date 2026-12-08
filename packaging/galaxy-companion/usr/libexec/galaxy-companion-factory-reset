@@ -1,0 +1,218 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Factory reset: erase every user's data and start again from GNOME's
+first-run setup, without reinstalling the system.
+
+    galaxy-companion-factory-reset schedule   (pkexec; from Galaxy Companion)
+    galaxy-companion-factory-reset cancel     (pkexec)
+    galaxy-companion-factory-reset run        (galaxy-companion-factory-reset.service)
+
+schedule only writes a marker and restarts.  At the next boot, before the
+login screen, networking and Bluetooth start, the service runs the erase
+once and removes the marker; with no user left, GDM starts GNOME Initial
+Setup, as on a new installation.
+
+Erased: every regular user account (UID 1000-59999) with its home folder,
+mail and cron jobs; saved Wi-Fi and other network connections; Bluetooth
+pairings; enrolled fingerprints; adb approvals; the Tailscale login;
+account pictures and settings; Galaxy Companion's settings; the system
+journal and crash dumps.
+
+Kept: the installed system and software, this device's own calibration and
+firmware, the dual-boot boot sets (the way back to Android), and anything
+outside the paths below.
+"""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+MARKER = Path("/var/lib/galaxy-companion/factory-reset")
+LOG = Path("/var/log/galaxy-companion-factory-reset.log")
+INITIAL_SETUP = Path("/usr/libexec/gnome-initial-setup")
+TOKEN = "erase-all-user-data"
+
+# Directories whose contents are erased (the directories themselves stay).
+CLEAR_CONTENTS = (
+    "/etc/NetworkManager/system-connections",
+    "/var/lib/AccountsService/users",
+    "/var/lib/AccountsService/icons",
+    "/var/lib/fprint",
+    "/var/lib/gts9u-adbd",
+    "/var/lib/tailscale",
+    "/var/lib/systemd/coredump",
+    "/var/lib/galaxy-companion-user",
+    "/var/spool/cron",
+    "/var/spool/mail",
+    "/home",
+)
+# Single files removed.
+REMOVE_FILES = (
+    "/etc/polkit-1/rules.d/49-gts9u-boot-switch.rules",
+    "/var/lib/galaxy-companion/spen-remote-enabled",
+)
+UID_MIN, UID_MAX = 1000, 59999
+
+
+def fail(message, code=1):
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def log(message, root=Path("/")):
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}"
+    print(line, flush=True)
+    try:
+        path = root / LOG.relative_to("/")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as out:
+            out.write(line + "\n")
+    except OSError:
+        pass
+
+
+def command(arguments, timeout=120):
+    """Run a tool; a missing or failing one is logged, never fatal."""
+    try:
+        return subprocess.run(arguments, capture_output=True, text=True,
+                              check=False, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as error:
+        log(f"  {arguments[0]}: {error}")
+        return None
+
+
+def regular_users(passwd_lines):
+    """Names of the regular (human) accounts in an /etc/passwd text."""
+    users = []
+    for line in passwd_lines:
+        fields = line.split(":")
+        if len(fields) < 7 or not fields[2].isdigit():
+            continue
+        if UID_MIN <= int(fields[2]) <= UID_MAX and fields[0] != "nobody":
+            users.append(fields[0])
+    return users
+
+
+def clear_contents(directory):
+    path = Path(directory)
+    if not path.is_dir() or path.is_symlink():
+        return 0
+    removed = 0
+    for child in path.iterdir():
+        try:
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+            removed += 1
+        except OSError as error:
+            log(f"could not remove {child}: {error}")
+    return removed
+
+
+def bluetooth_pairings(root=Path("/var/lib/bluetooth")):
+    """Paired devices are directories named after their address inside each
+    adapter's directory; the adapter's own settings stay."""
+    removed = 0
+    for adapter in root.glob("*"):
+        if not adapter.is_dir():
+            continue
+        for entry in adapter.iterdir():
+            if entry.is_dir() and len(entry.name) == 17 and entry.name.count(":") == 5:
+                shutil.rmtree(entry, ignore_errors=True)
+                removed += 1
+        cache = adapter / "cache"
+        if cache.is_dir():
+            clear_contents(cache)
+    return removed
+
+
+def erase():
+    users = regular_users(Path("/etc/passwd").read_text().splitlines())
+    log(f"factory reset: removing {len(users)} account(s)")
+    for user in users:
+        command(["loginctl", "terminate-user", user], timeout=30)
+        result = command(["userdel", "--remove", "--force", user])
+        if result is not None:
+            # 12: the home folder could not be removed; /home is cleared below.
+            ok = result.returncode in (0, 12)
+            log(f"  {user}: {'removed' if ok else result.stderr.strip()}")
+    for directory in CLEAR_CONTENTS:
+        count = clear_contents(directory)
+        if count:
+            log(f"  cleared {directory} ({count})")
+    for name in REMOVE_FILES:
+        try:
+            Path(name).unlink()
+            log(f"  removed {name}")
+        except FileNotFoundError:
+            pass
+    pairings = bluetooth_pairings()
+    if pairings:
+        log(f"  removed {pairings} Bluetooth pairing(s)")
+    command(["journalctl", "--rotate"], timeout=60)
+    command(["journalctl", "--vacuum-time=1s"], timeout=60)
+    command(["restorecon", "-R", "/home", "/var/lib/AccountsService"])
+    log("factory reset: done; GNOME Initial Setup starts next")
+
+
+def caller_is_admin():
+    uid = os.environ.get("PKEXEC_UID", "")
+    return uid.isdigit()
+
+
+def main(argv):
+    action = argv[0] if argv else ""
+    if action == "schedule":
+        if not caller_is_admin():
+            fail("run through pkexec")
+        if not INITIAL_SETUP.exists():
+            fail("GNOME Initial Setup is not installed: after a reset nobody could "
+                 "create an account, so the reset is refused")
+        MARKER.parent.mkdir(parents=True, exist_ok=True)
+        MARKER.write_text(f"{TOKEN}\nrequested-by-uid={os.environ['PKEXEC_UID']}\n"
+                          f"requested-at={time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n")
+        os.sync()
+        print("factory reset scheduled; restarting")
+        subprocess.run(["systemctl", "reboot"], check=False)
+        return 0
+    if action == "cancel":
+        if not caller_is_admin():
+            fail("run through pkexec")
+        MARKER.unlink(missing_ok=True)
+        print("factory reset cancelled")
+        return 0
+    if action == "run":
+        try:
+            lines = MARKER.read_text().splitlines()
+        except OSError:
+            lines = []
+        if not lines or lines[0].strip() != TOKEN:
+            log("factory reset: no valid request; nothing done")
+            MARKER.unlink(missing_ok=True)
+            return 0
+        # The marker stays until the erase is complete, so an interrupted
+        # reset finishes on the next boot; three attempts at most, so a
+        # reset that keeps failing can never loop.
+        attempts = sum(1 for line in lines if line.startswith("attempt=")) + 1
+        if attempts > 3:
+            log("factory reset: gave up after three attempts")
+            MARKER.unlink(missing_ok=True)
+            return 1
+        with MARKER.open("a") as out:
+            out.write(f"attempt={attempts}\n")
+        os.sync()
+        erase()
+        MARKER.unlink(missing_ok=True)
+        os.sync()
+        return 0
+    fail(__doc__.strip(), 2)
+    return 2
+
+
+if __name__ == "__main__":
+    if os.geteuid() != 0:
+        fail("must run as root", 1)
+    sys.exit(main(sys.argv[1:]))

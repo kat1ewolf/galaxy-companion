@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+    A factory reset erases every account and its files.  It always needs an
+    administrator's password, every time: never remembered, never skipped.
+-->
+<policyconfig>
+  <vendor>Galaxy Companion</vendor>
+  <vendor_url>https://github.com/kat1ewolf/galaxy-companion</vendor_url>
+
+  <action id="io.github.agcarbajo.GalaxyCompanion.factory-reset">
+    <description>Erase all user data and restart</description>
+    <description xml:lang="es">Borrar todos los datos de usuario y reiniciar</description>
+    <message>Authentication is required to erase all user data</message>
+    <message xml:lang="es">Se necesita autenticación para borrar todos los datos de usuario</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/galaxy-companion-factory-reset</annotate>
+  </action>
+</policyconfig>

@@ -1,0 +1,19 @@
+[Unit]
+Description=Galaxy Companion: erase user data after a requested factory reset
+Documentation=file:///usr/libexec/galaxy-companion-factory-reset
+# Only when Galaxy Companion's Factory reset asked for it (and authenticated):
+# the helper writes this marker and restarts.  The erase runs once, before
+# the login screen, networking, Bluetooth and fingerprint start, so none of
+# them loads the data being removed; GDM then starts GNOME Initial Setup.
+ConditionPathExists=/var/lib/galaxy-companion/factory-reset
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=display-manager.service gdm.service systemd-user-sessions.service
+Before=NetworkManager.service bluetooth.service fprintd.service accounts-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/galaxy-companion-factory-reset run
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

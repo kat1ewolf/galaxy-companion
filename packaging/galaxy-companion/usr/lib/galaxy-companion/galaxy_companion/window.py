@@ -400,9 +400,11 @@ class CompanionWindow(Adw.ApplicationWindow):
         empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         empty.append(self.boot_empty)
         modes = self._reboot_modes_group()
-        if modes is not None:
+        for group in (modes, self._factory_reset_group()):
+            if group is None:
+                continue
             clamp = Adw.Clamp(maximum_size=720, margin_start=12, margin_end=12, margin_bottom=24)
-            clamp.set_child(modes)
+            clamp.set_child(group)
             empty.append(clamp)
         self.boot_stack.add_named(empty, "empty")
 
@@ -469,6 +471,10 @@ class CompanionWindow(Adw.ApplicationWindow):
         self.boot_noask_group.set_visible(boot_sets.noask_available())
         page.add(self.boot_noask_group)
 
+        reset = self._factory_reset_group()
+        if reset is not None:
+            page.add(reset)
+
         self.boot_stack.add_named(page, "content")
         self.boot_stack.set_visible_child_name("content")
 
@@ -478,6 +484,74 @@ class CompanionWindow(Adw.ApplicationWindow):
         # boot-status carries it, so it costs no second call and no prompt.
         self._boot_refresh()
         return self.boot_stack
+
+    FACTORY_RESET_HELPER = "/usr/libexec/galaxy-companion-factory-reset"
+
+    def _factory_reset_group(self):
+        """Erase every user's data and start again from GNOME's first setup."""
+        if not os.path.exists(self.FACTORY_RESET_HELPER):
+            return None
+        group = Adw.PreferencesGroup(title=_("Factory reset"))
+        row = Adw.ActionRow(
+            title=_("Erase all data"),
+            subtitle=_("Removes every account and its files, and starts again from the "
+                       "first-time setup. The system and installed software stay."),
+        )
+        row.add_prefix(Gtk.Image(icon_name="edit-clear-all-symbolic"))
+        button = Gtk.Button(label=_("Erase…"), valign=Gtk.Align.CENTER,
+                            css_classes=["destructive-action"])
+        button.connect("clicked", self._factory_reset_clicked)
+        row.add_suffix(button)
+        group.add(row)
+        return group
+
+    def _factory_reset_clicked(self, _button):
+        dialog = Adw.AlertDialog(
+            heading=_("Erase all data?"),
+            body=_(
+                "The device restarts and erases every account with all of its files, "
+                "saved Wi-Fi networks, Bluetooth pairings, fingerprints and settings. "
+                "Then it starts the first-time setup, as when it was new.\n\n"
+                "The system, installed software and the way back to Android are kept. "
+                "This cannot be undone: copy anything you want to keep first."
+            ),
+        )
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("erase", _("Erase and restart"))
+        dialog.set_response_appearance("erase", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+
+        def response(_dialog, answer):
+            if answer != "erase":
+                return
+            try:
+                process = Gio.Subprocess.new(
+                    ["pkexec", self.FACTORY_RESET_HELPER, "schedule"],
+                    Gio.SubprocessFlags.STDERR_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE)
+            except GLib.Error as error:
+                self._factory_reset_failed(error.message)
+                return
+            process.communicate_utf8_async(None, None, self._factory_reset_finished, None)
+
+        dialog.connect("response", response)
+        dialog.present(self)
+
+    def _factory_reset_finished(self, process, result, _data):
+        try:
+            _ok, _out, err = process.communicate_utf8_finish(result)
+        except GLib.Error as error:
+            self._factory_reset_failed(error.message)
+            return
+        status = process.get_exit_status() if process.get_if_exited() else -1
+        # Success restarts the device; 126/127 is a dismissed password prompt.
+        if not process.get_successful() and status not in (126, 127):
+            self._factory_reset_failed((err or "").strip())
+
+    def _factory_reset_failed(self, message):
+        dialog = Adw.AlertDialog(heading=_("The data could not be erased"), body=message)
+        dialog.add_response("close", _("Close"))
+        dialog.present(self)
 
     REBOOT_MODE_ROWS = {
         "recovery": (N_("Recovery"), N_("The recovery partition, such as TWRP."), "system-reboot-symbolic"),
