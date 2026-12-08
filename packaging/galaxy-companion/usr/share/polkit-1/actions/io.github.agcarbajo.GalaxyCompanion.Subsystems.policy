@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+    Subsystems install and remove system packages with dnf and change how
+    the system starts programs made for other systems (binfmt_misc), so
+    every change needs an administrator, as installing software does.
+-->
+<policyconfig>
+  <vendor>Galaxy Companion</vendor>
+  <vendor_url>https://github.com/kat1ewolf/galaxy-companion</vendor_url>
+
+  <action id="io.github.agcarbajo.GalaxyCompanion.subsystems">
+    <description>Install, remove or change subsystems</description>
+    <description xml:lang="es">Instalar, quitar o cambiar subsistemas</description>
+    <message>Authentication is required to change subsystems</message>
+    <message xml:lang="es">Se necesita autenticación para cambiar los subsistemas</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/galaxy-companion-subsystems</annotate>
+  </action>
+</policyconfig>

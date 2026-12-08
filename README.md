@@ -24,6 +24,9 @@ with the device name, model, processor and memory:
   and on-screen keyboard vibration;
 - **Developer:** adb debugging over USB and Wi-Fi, sleep mode and speaker
   protection status.
+- **Subsystems:** optional support for programs made for other systems,
+  downloaded on request: x86 Linux programs with FEX for now
+  ([docs/subsystems.md](docs/subsystems.md)).
 
 ## Compatible devices
 

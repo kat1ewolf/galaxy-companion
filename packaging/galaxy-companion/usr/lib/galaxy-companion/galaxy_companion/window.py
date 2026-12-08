@@ -22,6 +22,8 @@ from . import sleep_mode
 from . import speaker_protection
 from . import equalizer
 from .sound_page import SoundPage
+from .subsystems_page import SubsystemsPage
+from . import subsystems
 from .developer_page import DeveloperPage
 from .navigation import Navigation
 from .fingerprint_page import FingerprintPage
@@ -280,6 +282,11 @@ class CompanionWindow(Adw.ApplicationWindow):
         if gnome_groups:
             self.view_stack.add_titled_with_icon(
                 self._gnome_page(gnome_groups), "gnome", "GNOME", "preferences-desktop-symbolic"
+            )
+        # Optional support for programs made for other systems (x86 for now).
+        if subsystems.x86_supported()[0]:
+            self.view_stack.add_titled_with_icon(
+                SubsystemsPage(self), "subsystems", _("Subsystems"), "applications-system-symbolic"
             )
         debugging = has("adb") and adb.available()
         sleep = has("sleep-mode") and sleep_mode.available()

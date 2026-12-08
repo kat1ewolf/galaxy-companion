@@ -1,0 +1,185 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Subsystems: install, remove, enable, disable and configure them.  Runs as
+root, through pkexec (the Subsystems page).
+
+    galaxy-companion-subsystems install x86
+    galaxy-companion-subsystems uninstall x86
+    galaxy-companion-subsystems enable x86
+    galaxy-companion-subsystems disable x86
+    galaxy-companion-subsystems configure x86 <standard|strict|fast> <emulated|host>
+
+x86 is FEX-Emu.  Enabled, x86 and x86-64 ELF programs start through FEX:
+its binfmt_misc entries are registered and QEMU's x86 entries, which would
+otherwise take the same programs, are masked in /etc/binfmt.d and removed.
+Disabled is the reverse.  Only files this helper wrote (marked with
+subsystems.MASK_MARKER) are ever removed from /etc/binfmt.d.
+"""
+from pathlib import Path
+import subprocess
+import sys
+import os
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
+from galaxy_companion import subsystems as s  # noqa: E402
+
+SYSTEMD_BINFMT = "/usr/lib/systemd/systemd-binfmt"
+
+
+def fail(message, code=1):
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def run(arguments, timeout=3600):
+    result = subprocess.run(arguments, capture_output=True, text=True,
+                            check=False, timeout=timeout)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()[-5:]
+        fail("\n".join([" ".join(arguments[:3]) + " failed:", *detail]))
+    return result
+
+
+def write_mask(name, reason):
+    s.BINFMT_ETC.mkdir(parents=True, exist_ok=True)
+    path = s.BINFMT_ETC / f"{name}.conf"
+    if path.exists() and s.MASK_MARKER not in path.read_text(errors="replace"):
+        return  # the administrator's own file: leave it alone
+    path.write_text(f"{s.MASK_MARKER}: {reason}\n")
+
+
+def remove_mask(name):
+    path = s.BINFMT_ETC / f"{name}.conf"
+    try:
+        if s.MASK_MARKER in path.read_text(errors="replace"):
+            path.unlink()
+    except OSError:
+        pass
+
+
+def unregister(name):
+    entry = s.BINFMT_PROC / name
+    if entry.exists():
+        try:
+            entry.write_text("-1")
+        except OSError:
+            pass
+
+
+def register(name):
+    """Register /usr/lib/binfmt.d/<name>.conf now (or re-enable it)."""
+    entry = s.BINFMT_PROC / name
+    if entry.exists():
+        try:
+            entry.write_text("1")
+        except OSError:
+            pass
+        return
+    conf = s.BINFMT_USR / f"{name}.conf"
+    if conf.exists():
+        subprocess.run([SYSTEMD_BINFMT, str(conf)], check=False, timeout=30)
+
+
+def enable():
+    for name in s.FEX_BINFMT:
+        remove_mask(name)
+    for name in s.QEMU_X86_BINFMT:
+        write_mask(f"{name}-static", "x86 programs run with FEX")
+        unregister(name)
+    for name in s.FEX_BINFMT:
+        register(name)
+    if not s.binfmt_registered("FEX-x86_64"):
+        fail("FEX did not register for x86-64 programs")
+    if not s.FEX_CONFIG.exists():
+        write_config(current_settings())
+
+
+def disable(keep_fex_masks=True):
+    for name in s.FEX_BINFMT:
+        if keep_fex_masks:
+            write_mask(name, "x86 support is turned off")
+        unregister(name)
+    for name in s.QEMU_X86_BINFMT:
+        remove_mask(f"{name}-static")
+        conf = s.BINFMT_USR / f"{name}-static.conf"
+        if conf.exists() and not (s.BINFMT_PROC / name).exists():
+            subprocess.run([SYSTEMD_BINFMT, str(conf)], check=False, timeout=30)
+
+
+def restart_fex_servers():
+    """FEXServer (one per user, started on demand) keeps the configuration it
+    started with, the root filesystem included: stop it so the next x86
+    program starts one with the new settings."""
+    subprocess.run(["pkill", "-x", "FEXServer"], check=False, timeout=10)
+
+
+def write_config(settings):
+    s.FEX_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=s.FEX_CONFIG.parent, prefix=".Config-")
+    with os.fdopen(fd, "w") as out:
+        out.write(s.format_config(settings))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, s.FEX_CONFIG)
+    restart_fex_servers()
+
+
+def current_settings():
+    try:
+        return s.parse_config(s.FEX_CONFIG.read_text())
+    except OSError:
+        return s.X86Settings()
+
+
+def install():
+    run(["dnf", "-y", "-q", "install", *s.FEX_PACKAGES])
+    write_config(current_settings())
+    enable()
+    print("x86 support installed and on")
+
+
+def uninstall():
+    disable(keep_fex_masks=False)
+    for name in s.FEX_BINFMT:
+        remove_mask(name)
+    run(["dnf", "-y", "-q", "remove", *s.FEX_PACKAGES, *s.FEX_EXTRA_PACKAGES])
+    try:
+        s.FEX_CONFIG.unlink()
+    except OSError:
+        pass
+    print("x86 support removed")
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] != s.X86:
+        fail(__doc__.strip(), 2)
+    supported, reason = s.x86_supported()
+    if not supported:
+        fail(f"x86 support is not available here ({reason})", 3)
+    command = argv[0]
+    if command == "install":
+        install()
+    elif command == "uninstall":
+        uninstall()
+    elif command in ("enable", "disable"):
+        if not s.x86_status().installed:
+            fail("x86 support is not installed")
+        enable() if command == "enable" else disable()
+        print(f"x86 support {'on' if command == 'enable' else 'off'}")
+    elif command == "configure" and len(argv) == 4:
+        ordering, graphics = argv[2], argv[3]
+        if ordering not in s.ORDERING or graphics not in s.GRAPHICS:
+            fail("unknown setting", 2)
+        if not s.x86_status().installed:
+            fail("x86 support is not installed")
+        write_config(s.X86Settings(ordering=ordering, graphics=graphics))
+        print("x86 settings saved")
+    else:
+        fail(__doc__.strip(), 2)
+    return 0
+
+
+if __name__ == "__main__":
+    if os.geteuid() != 0:
+        fail("run through pkexec", 1)
+    sys.exit(main(sys.argv[1:]))
