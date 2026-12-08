@@ -75,6 +75,15 @@ class SupportTests(unittest.TestCase):
             cell.write_text("{broken")
             self.assertIsNone(s.cell_owner(cell))
 
+    def test_alarm_wakes_only_with_all(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "host-wake-alarms")
+            self.assertFalse(s.alarm_wakes(path))
+            path.write_text("all\n")
+            self.assertTrue(s.alarm_wakes(path))
+            path.write_text("clocks\n")
+            self.assertFalse(s.alarm_wakes(path))
+
     def test_android_data_folder(self):
         self.assertEqual(s.android_data(1000, Path("/var/lib/droidloom/users")),
                          Path("/var/lib/droidloom/users/1000/data"))

@@ -216,4 +216,22 @@ TRANSLATIONS = {
     "Open": ("Abrir", "Ouvrir", "Öffnen", "Apri", "Abrir"),
     "Storage": ("Almacenamiento", "Stockage", "Speicher", "Spazio", "Armazenamento"),
     "Clear": ("Borrar", "Effacer", "Löschen", "Cancella", "Limpar"),
+    "Start Android at login": ("Iniciar Android al iniciar sesión", "Démarrer Android à l'ouverture de session",
+                               "Android bei der Anmeldung starten", "Avvia Android all'accesso",
+                               "Iniciar o Android ao iniciar sessão"),
+    "Off, Android starts when you open an Android app or an APK file, and uses no memory or battery until then.": (
+        "Desactivado, Android se inicia al abrir una app de Android o un archivo APK, y hasta entonces no usa memoria ni batería.",
+        "Désactivé, Android démarre quand vous ouvrez une application Android ou un fichier APK, et n'utilise ni mémoire ni batterie d'ici là.",
+        "Aus: Android startet, wenn Sie eine Android-App oder APK-Datei öffnen, und braucht bis dahin weder Speicher noch Akku.",
+        "Disattivato, Android si avvia quando apri un'app Android o un file APK, e fino ad allora non usa memoria né batteria.",
+        "Desativado, o Android inicia quando abre uma app Android ou um ficheiro APK, e até lá não usa memória nem bateria."),
+    "Android alarms wake the tablet": ("Las alarmas de Android activan la tableta", "Les alarmes Android réveillent la tablette",
+                                       "Android-Alarme wecken das Tablet", "Gli allarmi Android riattivano il tablet",
+                                       "Os alarmes Android acordam o tablet"),
+    "On, apps' timed notifications and reminders arrive while the tablet sleeps, at some cost in battery. Off, they wait until you wake it; alarm clocks still ring. Applies when Android next starts.": (
+        "Activado, las notificaciones programadas y recordatorios llegan mientras la tableta duerme, con algo más de consumo. Desactivado, esperan a que la actives; los despertadores siguen sonando. Se aplica la próxima vez que se inicie Android.",
+        "Activé, les notifications programmées et rappels arrivent pendant la veille, au prix d'un peu de batterie. Désactivé, ils attendent le réveil de la tablette ; les réveils sonnent toujours. S'applique au prochain démarrage d'Android.",
+        "An: Zeitgesteuerte Benachrichtigungen und Erinnerungen kommen auch im Ruhezustand an, mit etwas mehr Akkuverbrauch. Aus: Sie warten, bis Sie das Tablet wecken; Wecker klingeln weiterhin. Gilt ab dem nächsten Android-Start.",
+        "Attivato, notifiche programmate e promemoria arrivano mentre il tablet dorme, con un po' di consumo. Disattivato, aspettano che lo riattivi; le sveglie suonano comunque. Vale dal prossimo avvio di Android.",
+        "Ativado, as notificações agendadas e lembretes chegam enquanto o tablet dorme, com algum gasto de bateria. Desativado, esperam até o acordar; os despertadores continuam a tocar. Aplica-se no próximo arranque do Android."),
 }

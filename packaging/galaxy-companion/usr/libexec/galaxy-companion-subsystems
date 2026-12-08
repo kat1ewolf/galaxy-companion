@@ -14,6 +14,7 @@ root, through pkexec (the Subsystems page).
     galaxy-companion-subsystems disable android
     galaxy-companion-subsystems gapps android on [--fresh-storage]
     galaxy-companion-subsystems gapps android off
+    galaxy-companion-subsystems alarms android on|off
 
 x86 is FEX-Emu.  Enabled, x86 and x86-64 ELF programs start through FEX:
 its binfmt_misc entries are registered and QEMU's x86 entries, which would
@@ -271,6 +272,19 @@ def android_gapps(user, on, fresh_ok):
           + (f"; the previous Android storage is kept in {aside}" if aside else ""))
 
 
+def set_alarm_wakes(on):
+    """Every Android alarm may wake the tablet, or only alarm clocks (the
+    default).  Droidloom reads it when Android starts."""
+    if on:
+        s.HOST_WAKE_ALARMS.parent.mkdir(parents=True, exist_ok=True)
+        s.HOST_WAKE_ALARMS.write_text("all\n")
+        s.HOST_WAKE_ALARMS.chmod(0o644)
+    else:
+        s.HOST_WAKE_ALARMS.unlink(missing_ok=True)
+    print("Android alarms " + ("wake the tablet" if on else "wake it only as alarm clocks")
+          + "; this applies the next time Android starts")
+
+
 def android_main(argv):
     supported, reason = s.android_supported()
     if not supported:
@@ -294,6 +308,8 @@ def android_main(argv):
         stop_android(user)
         run(["systemctl", "mask", s.DROIDLOOM_SERVICE], timeout=60)
         print("Android apps off")
+    elif command == "alarms" and options and options[0] in ("on", "off"):
+        set_alarm_wakes(options[0] == "on")
     elif command == "gapps" and options and options[0] in ("on", "off"):
         android_gapps(user, options[0] == "on", "--fresh-storage" in options)
     else:

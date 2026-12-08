@@ -119,6 +119,21 @@ class SubsystemsPage(Adw.PreferencesPage):
         )
         self.gapps.connect("notify::active", self._gapps_changed)
         self.android_settings.add(self.gapps)
+        self.autostart = Adw.SwitchRow(
+            title=_("Start Android at login"),
+            subtitle=_("Off, Android starts when you open an Android app or an APK file, "
+                       "and uses no memory or battery until then."),
+        )
+        self.autostart.connect("notify::active", self._autostart_changed)
+        self.android_settings.add(self.autostart)
+        self.alarms = Adw.SwitchRow(
+            title=_("Android alarms wake the tablet"),
+            subtitle=_("On, apps' timed notifications and reminders arrive while the tablet "
+                       "sleeps, at some cost in battery. Off, they wait until you wake it; "
+                       "alarm clocks still ring. Applies when Android next starts."),
+        )
+        self.alarms.connect("notify::active", self._alarms_changed)
+        self.android_settings.add(self.alarms)
         self.android_size_row = Adw.ActionRow(title=_("Storage used"))
         self.android_size_label = Gtk.Label(css_classes=["dim-label"])
         self.android_size_row.add_suffix(self.android_size_label)
@@ -164,6 +179,8 @@ class SubsystemsPage(Adw.PreferencesPage):
             self.android_enabled.set_active(status.enabled and status.owner)
             self.android_settings.set_visible(status.installed)
             self.gapps.set_active(status.gapps)
+            self.autostart.set_active(status.autostart)
+            self.alarms.set_active(status.alarm_wakes)
             self.android_size_label.set_label(subsystems.human_size(status.size))
         finally:
             self.syncing = False
@@ -201,7 +218,8 @@ class SubsystemsPage(Adw.PreferencesPage):
 
     def _set_sensitive(self, sensitive):
         for widget in (self.x86_button, self.x86_enabled, self.ordering, self.graphics,
-                       self.android_button, self.android_enabled, self.gapps):
+                       self.android_button, self.android_enabled, self.gapps, self.autostart,
+                       self.alarms):
             widget.set_sensitive(sensitive)
         if sensitive:
             self.x86_spinner.set_visible(False)
@@ -326,6 +344,20 @@ class SubsystemsPage(Adw.PreferencesPage):
         working = (_("Adding Google services…") if on else _("Removing Google services…"))
         self._run(arguments, working, _("Google services could not be changed"),
                   self.android_state, on_status={4: fresh_needed})
+
+    def _autostart_changed(self, row, _param):
+        if self.syncing or self.busy:
+            return
+        try:
+            subsystems.set_android_autostart(row.get_active())
+        except Exception as error:  # noqa: BLE001 - shown to the user
+            self._done(False, str(error), _("Android apps could not be changed"))
+
+    def _alarms_changed(self, row, _param):
+        if self.syncing or self.busy:
+            return
+        self._run(["alarms", subsystems.ANDROID, "on" if row.get_active() else "off"], None,
+                  _("Android apps could not be changed"), self.android_state)
 
     # -- running the helper ------------------------------------------------------
 

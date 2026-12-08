@@ -202,6 +202,10 @@ DROIDLOOM_CELL = Path("/etc/droidloom/cell.json")
 DROIDLOOM_USERS = Path("/var/lib/droidloom/users")
 DROIDLOOM_SETUP = "/usr/lib/droidloom/droidloom-package-helper"
 SYSTEMD_ETC = Path("/etc/systemd/system")
+# The port's Droidloom build lets every Android alarm wake a tablet only when
+# this file says "all" (packaging/droidloom/patches/0002); otherwise only
+# alarm clocks do.  Read when Android starts.
+HOST_WAKE_ALARMS = Path("/etc/droidloom/host-wake-alarms")
 # What install and remove download: runtime, image and base; Google apps.
 ANDROID_DOWNLOAD = "about 900 MB"
 GAPPS_DOWNLOAD = "about 450 MB"
@@ -219,6 +223,10 @@ class AndroidStatus:
     gapps: bool = False
     # Set up for this user (Droidloom's cell belongs to one desktop user).
     owner: bool = False
+    # Android starts with the desktop session (Droidloom's user unit).
+    autostart: bool = False
+    # Every Android alarm may wake the tablet (not only alarm clocks).
+    alarm_wakes: bool = False
     size: int = 0
 
 
@@ -276,6 +284,29 @@ def cell_gapps(cell=None):
     return bool(_cell(cell).get("gapps_dir"))
 
 
+def alarm_wakes(path=None):
+    try:
+        return (path or HOST_WAKE_ALARMS).read_text().strip() == "all"
+    except OSError:
+        return False
+
+
+def android_autostart():
+    """Droidloom's user unit is enabled for the graphical session."""
+    try:
+        result = subprocess.run(["systemctl", "--user", "is-enabled", DROIDLOOM_SESSION_SERVICE],
+                                capture_output=True, text=True, check=False, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.stdout.strip() == "enabled"
+
+
+def set_android_autostart(on):
+    """Start Android with the session, or only when an app is opened."""
+    subprocess.run(["systemctl", "--user", "enable" if on else "disable",
+                    DROIDLOOM_SESSION_SERVICE], capture_output=True, check=True, timeout=30)
+
+
 def android_data(uid, users=None):
     """Android's storage for this desktop user (see Droidloom's INSTALL.md)."""
     return (users or DROIDLOOM_USERS) / str(uid) / "data"
@@ -296,4 +327,7 @@ def android_status(uid=None):
     status.enabled = not service_masked(DROIDLOOM_SERVICE)
     uid = os.getuid() if uid is None else uid
     status.owner = cell_owner() == uid
+    status.alarm_wakes = alarm_wakes()
+    if uid == os.getuid():
+        status.autostart = android_autostart()
     return status

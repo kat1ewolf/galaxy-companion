@@ -131,6 +131,20 @@ Once installed and on:
   moved aside to `/var/lib/droidloom/users/<uid>/data-before-google-apps-…`,
   not deleted, and Android starts with empty storage. Delete that folder
   (as root) once you no longer need it.
+- **Start Android at login** (off). Off, Android starts when an Android
+  app or an APK is opened, and uses no memory or battery until then; stop it
+  again on the Android apps page. On, it starts with the desktop session
+  (Droidloom's `droidloom.service` user unit).
+- **Android alarms wake the tablet** (off). Android apps schedule wakeups
+  for timed notifications, reminders and sync. On, they wake the tablet from
+  sleep on time, as on an Android tablet. Off, only alarm clocks
+  (`setAlarmClock`) wake it, and the rest run when you next wake it. Under
+  GNOME Android gets no display power hint, so nothing sends the tablet back
+  to sleep after such a wake: on, a sleeping tablet can stay awake on
+  battery (2026-12-08: woken by Android alarms every few minutes, awake for
+  hours). The port's Droidloom build reports the tablet as
+  `tablet-alarm-clocks` unless `/etc/droidloom/host-wake-alarms` says `all`
+  (`packaging/droidloom/patches/0002`); it applies when Android next starts.
 - **Storage used**: what Droidloom's packages take on disk (Android's own
   storage is not counted).
 
@@ -208,6 +222,7 @@ galaxy-companion-subsystems uninstall android [--erase-data]
 galaxy-companion-subsystems enable android
 galaxy-companion-subsystems disable android
 galaxy-companion-subsystems gapps android on|off [--fresh-storage]
+galaxy-companion-subsystems alarms android on|off
 ```
 
 `install` runs Droidloom's own per-user setup for the user who asked
