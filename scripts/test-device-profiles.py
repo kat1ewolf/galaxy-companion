@@ -92,7 +92,9 @@ class ProfileTests(unittest.TestCase):
         found = self.resolve(("qcom,sm8550", "samsung,gts9pwifi"), "Samsung Galaxy Tab S9+ Wi-Fi")
         self.assertEqual((found.id, found.model, found.form_factor), ("gts9pwifi", "SM-X810", "tablet"))
         self.assertTrue(found.has("dual-boot") and found.has("charge-limit") and found.has("fast-charge"))
-        self.assertFalse(found.has("keyboard-cover"))
+        # The S9+ covers (EF-DX810/815/820/825); only the EF-DX815's protocol
+        # model (0xfb) is known, and none is validated on this port yet.
+        self.assertTrue(found.has("keyboard-cover"))
 
     def test_model_string_matches_when_compatible_does_not(self):
         found = self.resolve(("vendor,other",), "Samsung Galaxy S9+ (SM-G965F)")

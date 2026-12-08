@@ -16,6 +16,7 @@
     "spen",
     "spen-dock",
     "spen-remote",
+    "keyboard-cover",
     "haptics",
     "fingerprint",
     "flashlight",
@@ -40,6 +41,40 @@
     "ble_reset_attribute": "pen_ble_reset",
     "battery_supply": "gts9u-spen",
     "pointer_aspect": 1.6
+  },
+  "keyboard_cover": {
+    "input_prefix": "Book Cover Keyboard",
+    "pogo_driver": "samsung-gts9u-stm32-pogo",
+    "firmware_service": "ubuntu-gts9u-pogo-firmware.service",
+    "firmware_file": "/lib/firmware/keyboard_stm/stm32_gts9family.bin",
+    "validated": [],
+    "models": [
+      {
+        "model": "EF-DX810",
+        "name": "Galaxy Tab S9+ Book Cover Keyboard Slim",
+        "ai_key": false,
+        "touchpad": false
+      },
+      {
+        "model": "EF-DX815",
+        "name": "Galaxy Tab S9+ Book Cover Keyboard",
+        "protocol": 251,
+        "ai_key": false,
+        "touchpad": true
+      },
+      {
+        "model": "EF-DX820",
+        "name": "Galaxy Tab S10+ | S9+ Book Cover Keyboard Slim (AI Key)",
+        "ai_key": true,
+        "touchpad": false
+      },
+      {
+        "model": "EF-DX825",
+        "name": "Galaxy Tab S10+ | S9+ Book Cover Keyboard (AI Key)",
+        "ai_key": true,
+        "touchpad": true
+      }
+    ]
   },
   "haptics": {
     "vibrator_input": "gpio-vibrator",
@@ -79,10 +114,7 @@
     "kernel_partition": "boot",
     "linux_root": "linuxroot",
     "android_data": "userdata",
-    "android_devices": [
-      "gts9pwifi",
-      "gts9p"
-    ],
+    "android_devices": ["gts9pwifi", "gts9p"],
     "sets_dir": "/var/lib/gts9u-boot-sets",
     "backups_dir": "/var/lib/gts9u-boot-backups",
     "noask_rule": "/etc/polkit-1/rules.d/49-gts9u-boot-switch.rules"
