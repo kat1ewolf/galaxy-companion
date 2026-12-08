@@ -24,6 +24,7 @@
     "battery",
     "charge-limit",
     "fast-charge",
+    "double-tap-wake",
     "sensors",
     "adb",
     "sleep-mode"
@@ -127,6 +128,9 @@
     "method": "threshold",
     "battery": "sm5714-battery",
     "levels": [50, 55, 60, 65, 70, 75, 80, 85, 90, 95]
+  },
+  "double_tap": {
+    "parameter": "/sys/module/stm_fts1ba90a/parameters/double_tap_wake"
   },
   "fast_charge": {
     "parameter": "/sys/module/sm5440_direct/parameters/fast_charge",

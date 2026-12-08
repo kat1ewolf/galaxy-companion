@@ -33,8 +33,9 @@ class ProfileTests(unittest.TestCase):
         for feature in ("spen", "spen-dock", "spen-remote", "haptics", "flashlight", "dual-boot",
                         "battery", "charge-limit", "fast-charge"):
             self.assertTrue(found.has(feature), feature)
-        # No pogo keyboard on the S9+ yet, and no published port updates.
-        self.assertFalse(found.has("keyboard-cover"))
+        # Cover keyboards (untested) and double tap; no port update ZIPs.
+        self.assertTrue(found.has("keyboard-cover"))
+        self.assertTrue(found.has("double-tap-wake"))
         self.assertFalse(found.has("updates"))
         self.assertEqual([p[0] for p in found.boot_partitions],
                          ["boot", "init_boot", "vendor_boot", "dtbo"])

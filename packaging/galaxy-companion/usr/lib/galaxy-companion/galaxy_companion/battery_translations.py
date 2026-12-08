@@ -100,4 +100,13 @@ TRANSLATIONS = {
     "Yes, ±{range} steps": ("Sí, ±{range} pasos", "Oui, ±{range} pas", "Ja, ±{range} Stufen", "Sì, ±{range} passi", "Sim, ±{range} passos"),
     "pressure {percent} %": ("presión {percent} %", "pression {percent} %", "Druck {percent} %", "pressione {percent} %", "pressão {percent} %"),
     "tilt {x}°, {y}°": ("inclinación {x}°, {y}°", "inclinaison {x}°, {y}°", "Neigung {x}°, {y}°", "inclinazione {x}°, {y}°", "inclinação {x}°, {y}°"),
+    "Double tap to wake": ("Doble toque para activar", "Toucher deux fois pour réactiver",
+                           "Zum Aktivieren doppelt tippen", "Doppio tocco per riattivare",
+                           "Tocar duas vezes para ativar"),
+    "Wake the tablet with a double tap on the screen. The touchscreen stays on in a low-power mode while asleep, which uses some battery.": (
+        "Activa la tableta con un doble toque en la pantalla. La pantalla táctil sigue encendida en modo de bajo consumo durante la suspensión, lo que gasta algo de batería.",
+        "Réactivez la tablette en touchant deux fois l'écran. L'écran tactile reste allumé en mode basse consommation pendant la veille, ce qui utilise un peu de batterie.",
+        "Tablet durch doppeltes Tippen auf den Bildschirm aktivieren. Der Touchscreen bleibt im Ruhezustand in einem Energiesparmodus an, was etwas Akku verbraucht.",
+        "Riattiva il tablet con un doppio tocco sullo schermo. Il touchscreen resta acceso in modalità a basso consumo durante la sospensione, consumando un po' di batteria.",
+        "Ative o tablet tocando duas vezes no ecrã. O ecrã tátil fica ligado num modo de baixo consumo durante a suspensão, o que gasta alguma bateria."),
 }

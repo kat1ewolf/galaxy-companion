@@ -54,6 +54,7 @@ FEATURES = (
     "bixby-key",       # side Bixby button, mapped like the S Pen button
     "battery",         # battery page: live level, charger and fuel gauge readings
     "fast-charge",     # switch between normal and fast (direct) charging
+    "double-tap-wake", # wake the device with a double tap on the screen
     "sensors",         # compass, accelerometer, magnetometer and light (SSC, ssccli)
     "adb",             # Developer settings: USB and wireless debugging (gts9u-adbd)
     "sleep-mode",      # Developer settings: allow deep sleep instead of light sleep
@@ -91,6 +92,7 @@ class Device:
     charge_limit: dict = field(default_factory=dict)
     battery: dict = field(default_factory=dict)
     fast_charge: dict = field(default_factory=dict)
+    double_tap: dict = field(default_factory=dict)
     bixby_key: dict = field(default_factory=dict)
     port: dict = field(default_factory=dict)
     profile_path: str = ""
@@ -241,6 +243,7 @@ def build(data, compatible=(), model="", detected=frozenset()):
         charge_limit=data.get("charge_limit", {}),
         battery=data.get("battery", {}),
         fast_charge=data.get("fast_charge", {}),
+        double_tap=data.get("double_tap", {}),
         bixby_key=data.get("bixby_key", {}),
         port=data.get("port", {}),
         profile_path=data.get("profile_path", ""),

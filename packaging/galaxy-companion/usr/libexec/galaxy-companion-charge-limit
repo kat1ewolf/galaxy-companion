@@ -5,6 +5,7 @@
     galaxy-companion-charge-limit daemon            the system service
     galaxy-companion-charge-limit set on|off N      from the app, through pkexec
     galaxy-companion-charge-limit fast-charge on|off  likewise
+    galaxy-companion-charge-limit double-tap on|off   likewise
 """
 import signal
 import subprocess
@@ -14,13 +15,13 @@ import time
 
 # Installed: /usr/libexec next to /usr/lib/galaxy-companion; same from a checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
-from galaxy_companion import charge_limit, fast_charge  # noqa: E402
+from galaxy_companion import charge_limit, double_tap, fast_charge  # noqa: E402
 
 POLL_SECONDS = 60
 
 
 def daemon():
-    if not (charge_limit.available() or fast_charge.available()):
+    if not (charge_limit.available() or fast_charge.available() or double_tap.available()):
         return 0  # nothing on this device for the service to keep
     wake = {"now": True}
 
@@ -50,6 +51,13 @@ def daemon():
                     print(written, flush=True)
             except OSError as error:
                 print(f"fast charging: {error}", file=sys.stderr, flush=True)
+        if double_tap.available():
+            try:
+                written = double_tap.apply()
+                if written:
+                    print(written, flush=True)
+            except OSError as error:
+                print(f"double tap: {error}", file=sys.stderr, flush=True)
         for _ in range(POLL_SECONDS):
             if wake["now"]:
                 break
@@ -89,6 +97,22 @@ def set_fast_charge(argv):
     return 0
 
 
+def set_double_tap(argv):
+    if len(argv) != 1 or argv[0] not in ("on", "off"):
+        print("usage: galaxy-companion-charge-limit double-tap on|off", file=sys.stderr)
+        return 1
+    if not double_tap.available():
+        print("this device has no double tap to wake", file=sys.stderr)
+        return 1
+    double_tap.save(argv[0] == "on")
+    try:
+        double_tap.apply()
+    except OSError as error:
+        print(f"double tap: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv):
     if argv[1:2] == ["daemon"]:
         return daemon()
@@ -96,6 +120,8 @@ def main(argv):
         return set_limit(argv[2:])
     if argv[1:2] == ["fast-charge"]:
         return set_fast_charge(argv[2:])
+    if argv[1:2] == ["double-tap"]:
+        return set_double_tap(argv[2:])
     print(__doc__, file=sys.stderr)
     return 1
 

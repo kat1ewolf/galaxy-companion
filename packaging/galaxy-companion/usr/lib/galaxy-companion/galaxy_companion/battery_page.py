@@ -9,6 +9,7 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 from . import battery_info
 from . import charge_limit
+from . import double_tap
 from . import fast_charge
 from .hardware import ApiInterface
 from .i18n import _
@@ -63,6 +64,8 @@ class BatteryPage(Adw.PreferencesPage):
             self.add(self.limit_group)
         else:
             self.limit_group = None
+        if double_tap.available():
+            self.add(self._sleep_group())
         self.add(self._details_group())
 
         self.connect("map", self._mapped)
@@ -113,6 +116,42 @@ class BatteryPage(Adw.PreferencesPage):
             self.fast_row.connect("notify::active", self._fast_changed)
             group.add(self.fast_row)
         return group
+
+    def _sleep_group(self):
+        group = Adw.PreferencesGroup(title=_("Sleep"))
+        self.double_tap_row = Adw.SwitchRow(
+            title=_("Double tap to wake"),
+            subtitle=_("Wake the tablet with a double tap on the screen. The touchscreen "
+                       "stays on in a low-power mode while asleep, which uses some battery."),
+            active=double_tap.enabled())
+        self.double_tap_row.add_prefix(Gtk.Image(icon_name="input-touchscreen-symbolic"))
+        self._double_tap_applying = False
+        self.double_tap_row.connect("notify::active", self._double_tap_changed)
+        group.add(self.double_tap_row)
+        return group
+
+    def _double_tap_changed(self, row, _param):
+        if self._double_tap_applying:
+            return
+        try:
+            process = Gio.Subprocess.new(
+                ["pkexec", CHARGE_HELPER, "double-tap", "on" if row.get_active() else "off"],
+                Gio.SubprocessFlags.STDERR_SILENCE)
+        except GLib.Error:
+            self._double_tap_restore()
+            return
+        process.wait_check_async(None, self._double_tap_applied)
+
+    def _double_tap_applied(self, process, result):
+        try:
+            process.wait_check_finish(result)
+        except GLib.Error:
+            self._double_tap_restore()
+
+    def _double_tap_restore(self):
+        self._double_tap_applying = True
+        self.double_tap_row.set_active(double_tap.enabled())
+        self._double_tap_applying = False
 
     def _details_group(self):
         group = Adw.PreferencesGroup(title=_("Details"), description=_(
