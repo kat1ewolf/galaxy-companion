@@ -1,0 +1,4 @@
+# Galaxy Companion: APK files install into the Android subsystem, or offer
+# to set it up first.  A user's own choice (~/.config/mimeapps.list) wins.
+[Default Applications]
+application/vnd.android.package-archive=io.github.agcarbajo.GalaxyCompanion.InstallApk.desktop

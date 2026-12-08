@@ -25,7 +25,8 @@ with the device name, model, processor and memory:
 - **Developer:** adb debugging over USB and Wi-Fi, sleep mode and speaker
   protection status.
 - **Subsystems:** optional support for programs made for other systems,
-  downloaded on request: x86 Linux programs with FEX for now
+  downloaded on request: x86 Linux programs with FEX, and Android apps with
+  Droidloom, with an **Android apps** page to manage them
   ([docs/subsystems.md](docs/subsystems.md)).
 
 ## Compatible devices

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Install Android App
+Comment=Install an Android app (APK) into the Android subsystem
+Exec=/usr/libexec/galaxy-companion-install-apk %F
+Icon=application-vnd.android.package-archive
+Terminal=false
+NoDisplay=true
+StartupNotify=false
+MimeType=application/vnd.android.package-archive;

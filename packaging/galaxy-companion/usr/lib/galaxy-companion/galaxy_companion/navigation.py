@@ -206,6 +206,8 @@ class Navigation(GObject.Object):
             dot = Gtk.Image(icon_name="media-record-symbolic", pixel_size=10,
                             css_classes=["accent"], valign=Gtk.Align.CENTER)
             page.bind_property("needs-attention", dot, "visible", GObject.BindingFlags.SYNC_CREATE)
+            # Pages that come and go (Android apps) hide their row with them.
+            page.bind_property("visible", row, "visible", GObject.BindingFlags.SYNC_CREATE)
             row.get_child().append(dot)
             self.rows[page.get_name()] = row
             self.page_list.append(row)

@@ -15,7 +15,13 @@ Available now:
   emulation (pulled in by containers-common-extra) from taking the same
   binaries.
 
-Planned: Android apps, Windows programs, macOS programs (Darling).
+- **Android** (Droidloom): Android apps in their own windows, sharing this
+  kernel.  Droidloom's packages (runtime, Android image and base, and
+  optionally Google apps) come from the port's repository; this module tells
+  whether they are installed, set up for this user and allowed to run, and
+  the Android apps page (android_apps.py) manages the apps themselves.
+
+Planned: Windows programs, macOS programs (Darling).
 """
 from dataclasses import dataclass, field
 import json
@@ -181,3 +187,113 @@ def human_size(size):
             return f"{size:.1f} {unit}" if unit in ("GB", "MB") else f"{size:.0f} {unit}"
         size /= 1000
     return f"{size:.1f} GB"
+
+
+# -- Android (Droidloom) ------------------------------------------------------
+
+ANDROID = "android"
+DROIDLOOM_PACKAGES = ("droidloom-runtime", "droidloom-image")
+# Removed with the subsystem too; droidloom-image depends on the base.
+DROIDLOOM_EXTRA_PACKAGES = ("droidloom-base",)
+GAPPS_PACKAGE = "droidloom-gapps"
+DROIDLOOM_SERVICE = "droidloomd.service"
+DROIDLOOM_SESSION_SERVICE = "droidloom.service"
+DROIDLOOM_CELL = Path("/etc/droidloom/cell.json")
+DROIDLOOM_USERS = Path("/var/lib/droidloom/users")
+DROIDLOOM_SETUP = "/usr/lib/droidloom/droidloom-package-helper"
+SYSTEMD_ETC = Path("/etc/systemd/system")
+# What install and remove download: runtime, image and base; Google apps.
+ANDROID_DOWNLOAD = "about 900 MB"
+GAPPS_DOWNLOAD = "about 450 MB"
+
+
+@dataclass
+class AndroidStatus:
+    supported: bool = False
+    reason: str = ""
+    installed: bool = False
+    enabled: bool = False
+    # Google apps: the package is installed, and Android uses them (only
+    # storage where Android never started without them takes them).
+    gapps_installed: bool = False
+    gapps: bool = False
+    # Set up for this user (Droidloom's cell belongs to one desktop user).
+    owner: bool = False
+    size: int = 0
+
+
+def binder_available(proc=Path("/proc"), sys=Path("/sys")):
+    """Android needs the kernel's Binder: binderfs, or the driver's devices."""
+    try:
+        if "binder" in (proc / "filesystems").read_text():
+            return True
+    except OSError:
+        pass
+    return (sys / "class/misc/binder").exists()
+
+
+def android_supported(machine=None, dnf=None, binder=None):
+    """Droidloom runs on 64-bit ARM and x86-64 with Binder; installed with dnf.
+
+    Returns (supported, reason)."""
+    machine = machine if machine is not None else platform.machine()
+    if machine not in ("aarch64", "x86_64"):
+        return False, "architecture"
+    if not (dnf if dnf is not None else shutil.which("dnf")):
+        return False, "no-dnf"
+    if not (binder if binder is not None else binder_available()):
+        return False, "no-binder"
+    return True, ""
+
+
+def service_masked(name, etc=None):
+    """systemctl mask: a link to /dev/null in /etc/systemd/system."""
+    path = (etc or SYSTEMD_ETC) / name
+    try:
+        return path.is_symlink() and os.readlink(path) == "/dev/null"
+    except OSError:
+        return False
+
+
+def _cell(cell=None):
+    try:
+        document = json.loads((cell or DROIDLOOM_CELL).read_text())
+    except (OSError, ValueError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def cell_owner(cell=None):
+    """The desktop user Droidloom is set up for, or None."""
+    try:
+        return int(_cell(cell)["host_uid"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def cell_gapps(cell=None):
+    """Droidloom's setup names the Google apps folder once Android takes them."""
+    return bool(_cell(cell).get("gapps_dir"))
+
+
+def android_data(uid, users=None):
+    """Android's storage for this desktop user (see Droidloom's INSTALL.md)."""
+    return (users or DROIDLOOM_USERS) / str(uid) / "data"
+
+
+def android_status(uid=None):
+    supported, reason = android_supported()
+    status = AndroidStatus(supported=supported, reason=reason)
+    if not supported:
+        return status
+    status.installed, status.size = _rpm_installed(DROIDLOOM_PACKAGES)
+    if not status.installed:
+        return status
+    status.gapps_installed, gapps_size = _rpm_installed((GAPPS_PACKAGE,))
+    _base, base_size = _rpm_installed(DROIDLOOM_EXTRA_PACKAGES)
+    status.gapps = status.gapps_installed and cell_gapps()
+    status.size += gapps_size + base_size
+    status.enabled = not service_masked(DROIDLOOM_SERVICE)
+    uid = os.getuid() if uid is None else uid
+    status.owner = cell_owner() == uid
+    return status

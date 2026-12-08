@@ -8,12 +8,13 @@ again with **Uninstall**. Every change asks for an administrator's password.
 | Subsystem | What it runs | With | Status |
 |---|---|---|---|
 | **x86 programs** | Linux programs built for Intel and AMD (x86 and x86-64) processors | [FEX-Emu](https://fex-emu.com/) | Available |
-| Android apps | Android apps in their own windows | DroidLoom or Waydroid | Planned |
+| **Android apps** | Android apps in their own windows | [Droidloom](https://github.com/denialwm/droidloom) | Available |
 | Windows programs | Windows programs | Wine (on top of FEX for x86 Windows) | Planned |
 | macOS programs | macOS command-line programs | [Darling](https://www.darlinghq.org/) | Planned |
 
-The page appears where at least one subsystem can work: today, a 64-bit ARM
-system with 4 KiB memory pages and dnf (Fedora).
+The page appears where at least one subsystem can work: x86 programs need a
+64-bit ARM system with 4 KiB memory pages and dnf (Fedora); Android apps
+need a 64-bit ARM or x86-64 system with dnf and the kernel's Binder driver.
 
 ## x86 programs (FEX)
 
@@ -90,6 +91,134 @@ galaxy-companion-subsystems configure x86 <standard|strict|fast> <emulated|host>
 
 The polkit action is `io.github.agcarbajo.GalaxyCompanion.subsystems`
 (administrator, remembered briefly). Tests: `scripts/test-subsystems.py`.
+
+## Android apps (Droidloom)
+
+Droidloom runs Android's own system (Android 17: ART, Binder, Zygote,
+system_server) directly on the tablet's kernel, in its own namespaces, and
+shows each Android app in its own window on the desktop, rendered by the
+tablet's Adreno GPU. It is not a virtual machine: apps run at native speed.
+
+Once installed and on:
+
+- **Android apps appear in the app grid** like any other app, with their
+  own names and icons. Opening one starts Android if it is not running
+  (about 30 seconds the first time).
+- **Opening an APK file installs it** (double-click it in Files, or open it
+  from a browser download). Progress and the result show as a
+  notification. If the Android subsystem is not installed, or is turned off,
+  opening an APK asks whether to install it or turn it on first, and then
+  installs the APK.
+- Android's **notifications** appear as desktop notifications, the
+  **clipboard** is shared both ways, **links** open in the right app on
+  either side, Android media players show in GNOME's **media controls**, and
+  Android's Download, Pictures, Documents, Music and Movies are your own
+  folders. Sound goes through PipeWire; the microphone stays off until
+  allowed. (All of this is Droidloom's own integration.)
+- An **Android apps** page appears in Galaxy Companion.
+
+### Settings
+
+- **Allow Android apps** (on after installing). Off, Droidloom's system
+  service is masked: Android cannot start, app grid entries do nothing, and
+  APKs offer to turn it back on. Android and its storage stay installed.
+- **Google services** (off unless chosen when installing). Google Play
+  Store, Play services and the Google Services Framework (about 450 MB,
+  Droidloom's `droidloom-gapps`). Droidloom can only give Google services to
+  Android storage it has never started on, so they are best chosen in the
+  install dialog. Changing the setting after Android has been used means
+  **starting Android over**: its current storage (apps, data, accounts) is
+  moved aside to `/var/lib/droidloom/users/<uid>/data-before-google-apps-…`,
+  not deleted, and Android starts with empty storage. Delete that folder
+  (as root) once you no longer need it.
+- **Storage used**: what Droidloom's packages take on disk (Android's own
+  storage is not counted).
+
+### Android apps page
+
+The Android apps page manages the apps the way Android's app settings do:
+
+- **Android**: whether it is running, with a button to start or stop it
+  (stopping closes every Android window and frees its memory).
+- **Apps**: the apps you installed, with **Show system apps** for Android's
+  own apps that have an app grid entry. Choosing one opens its details:
+  - **Open**, **Force Stop** and **Uninstall**;
+  - **Storage**: app size, user data and cache (data and cache sizes
+    appear once Android has measured them, which it does periodically),
+    and **Clear Data**;
+  - **Permissions**: the app's runtime permissions (camera, location,
+    notifications...), each with a switch; permissions the system grants by
+    itself are shown but cannot be changed;
+  - **Open in Android Settings**: Android's own app info screen, in a
+    window, for everything else (defaults, battery, notifications per
+    channel...).
+
+The page talks to Android through Droidloom's private adb connection
+(`10.177.0.2:5555`, authorised with your own `~/.android/adbkey`), so it
+needs no administrator password.
+
+### What it installs
+
+| Package | What it is | Size |
+|---|---|---|
+| `droidloom-runtime` | Droidloom's programs (supervisor, window presenter, audio, GPU and device bridges) | ~35 MB |
+| `droidloom-image` | Droidloom's Android components and vendor image | ~1.2 GB |
+| `droidloom-base` | Android's system, system_ext and product images | ~1.4 GB |
+| `droidloom-gapps` | Google apps (optional) | ~630 MB |
+
+About 900 MB is downloaded (450 MB more with Google services). Android's
+storage lives in `/var/lib/droidloom/users/<uid>/data`. **Uninstall** keeps
+it for a later installation; **Uninstall and Erase** deletes it too.
+
+These packages are Droidloom's own aarch64 release, converted to RPMs by
+the port (`scripts/build-droidloom-rpms.sh` in the port repository), the
+same way Droidloom makes its x86_64 Fedora packages. Droidloom's programs
+that detect the GPU are rebuilt from the same release with one patch
+(`packaging/droidloom/patches`): mainline kernels with
+`msm.separate_gpu_kms=1`, as this tablet's, name the Adreno render device
+`adreno`, which Droidloom did not recognise.
+
+### Limits
+
+- Droidloom is a preview, and its integration targets desktops and its own
+  phones. On this tablet there is **no camera** for Android apps (Droidloom
+  bridges cameras only on its Phonewave phones), and no telephony or NFC.
+- **Typing** uses GNOME's own on-screen keyboard (or the cover keyboard);
+  Android keyboard apps are not supported. **Fingerprint** prompts in
+  Android apps use the fingers enrolled on the tablet.
+- Apps that check for a certified device (some banking apps, streaming in
+  HD, contactless payments) can refuse to run, with or without Google
+  services.
+- Split APK bundles (`.apks`, `.apkm`, `.xapk`) are not plain APKs and
+  cannot be installed by opening them.
+- Droidloom is set up for one desktop user. Another user sees "Installed for
+  another user".
+
+### Under the hood
+
+The Subsystems page reads Droidloom's state without privileges: the
+packages (`rpm -q`), whether `droidloomd.service` is masked, and Droidloom's
+cell (`/etc/droidloom/cell.json`: which user it is set up for, and
+`gapps_dir` once Android uses Google apps). Changes go through the same
+helper:
+
+```
+galaxy-companion-subsystems install android [--gapps]
+galaxy-companion-subsystems uninstall android [--erase-data]
+galaxy-companion-subsystems enable android
+galaxy-companion-subsystems disable android
+galaxy-companion-subsystems gapps android on|off [--fresh-storage]
+```
+
+`install` runs Droidloom's own per-user setup for the user who asked
+(`droidloom-package-helper setup`), without Droidloom's "start at every
+login": Android starts when an app is opened. `gapps` exits with status 4
+when Android has already used its storage and the change needs
+`--fresh-storage`. The Android apps page (`android_apps.py`) uses
+`droidloomctl` (start, stop, launch, the app catalog) and `adb shell`
+(`pm`, `am`, `dumpsys`). APK files open with
+`/usr/libexec/galaxy-companion-install-apk`, made their default handler by
+`/etc/xdg/gnome-mimeapps.list`. Tests: `scripts/test-android-apps.py`.
 
 ## Adding a subsystem
 

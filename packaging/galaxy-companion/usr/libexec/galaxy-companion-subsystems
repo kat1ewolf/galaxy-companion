@@ -8,13 +8,31 @@ root, through pkexec (the Subsystems page).
     galaxy-companion-subsystems enable x86
     galaxy-companion-subsystems disable x86
     galaxy-companion-subsystems configure x86 <standard|strict|fast> <emulated|host>
+    galaxy-companion-subsystems install android [--gapps]
+    galaxy-companion-subsystems uninstall android [--erase-data]
+    galaxy-companion-subsystems enable android
+    galaxy-companion-subsystems disable android
+    galaxy-companion-subsystems gapps android on [--fresh-storage]
+    galaxy-companion-subsystems gapps android off
 
 x86 is FEX-Emu.  Enabled, x86 and x86-64 ELF programs start through FEX:
 its binfmt_misc entries are registered and QEMU's x86 entries, which would
 otherwise take the same programs, are masked in /etc/binfmt.d and removed.
 Disabled is the reverse.  Only files this helper wrote (marked with
 subsystems.MASK_MARKER) are ever removed from /etc/binfmt.d.
+
+android is Droidloom, set up for the desktop user who asked (PKEXEC_UID):
+Android starts on demand, when an app or an APK is opened.  Disabled, its
+system service is masked, so nothing starts it.  Google apps only take on
+storage where Android never started: changing them later needs
+--fresh-storage, which moves the old storage aside (kept, as Droidloom's own
+instructions do).  Exit status 4: Android has started, and the change needs
+--fresh-storage.
 """
+from datetime import datetime
+import json
+import pwd
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -150,7 +168,142 @@ def uninstall():
     print("x86 support removed")
 
 
+
+
+# -- Android (Droidloom) ------------------------------------------------------
+
+def caller():
+    uid = os.environ.get("PKEXEC_UID", "")
+    if not uid.isdigit():
+        fail("run through pkexec")
+    return pwd.getpwuid(int(uid))
+
+
+def stop_android(user):
+    """Close the user's Android session, then the cell's system service."""
+    subprocess.run(["systemctl", "--user", "-M", f"{user.pw_name}@", "stop",
+                    s.DROIDLOOM_SESSION_SERVICE], check=False, capture_output=True, timeout=180)
+    subprocess.run(["systemctl", "stop", s.DROIDLOOM_SERVICE], check=False,
+                   capture_output=True, timeout=120)
+
+
+def set_up(user):
+    """Droidloom's own per-user setup (what its first start asks for):
+    the cell for this user, its service permission and Android's storage."""
+    home = Path(user.pw_dir)
+    run([s.DROIDLOOM_SETUP, "setup", "--uid", str(user.pw_uid),
+         "--data-home", str(home / ".local/share"),
+         "--state-home", str(home / ".local/state")], timeout=600)
+
+
+def android_install(user, gapps):
+    packages = [*s.DROIDLOOM_PACKAGES] + ([s.GAPPS_PACKAGE] if gapps else [])
+    run(["dnf", "-y", "-q", "install", *packages])
+    subprocess.run(["systemctl", "unmask", s.DROIDLOOM_SERVICE], check=False, timeout=60)
+    set_up(user)
+    print("Android apps installed and on")
+
+
+def android_uninstall(user, erase):
+    stop_android(user)
+    subprocess.run(["systemctl", "unmask", s.DROIDLOOM_SERVICE], check=False, timeout=60)
+    run(["dnf", "-y", "-q", "remove", *s.DROIDLOOM_PACKAGES, *s.DROIDLOOM_EXTRA_PACKAGES,
+         s.GAPPS_PACKAGE])
+    if erase:
+        folder = s.DROIDLOOM_USERS / str(user.pw_uid)
+        if folder.is_dir() and not folder.is_symlink():
+            shutil.rmtree(folder)
+    print("Android apps removed" + (" with their data" if erase else ""))
+
+
+def storage_fresh(uid):
+    """Android never started on this storage (Droidloom's own test)."""
+    try:
+        with os.scandir(s.android_data(uid) / "data") as entries:
+            return next(entries, None) is None
+    except FileNotFoundError:
+        return True
+
+
+def drop_gapps_from_cell():
+    """Droidloom's setup keeps gapps_dir once set; without Google apps the
+    next setup must not find it."""
+    try:
+        document = json.loads(s.DROIDLOOM_CELL.read_text())
+    except (OSError, ValueError):
+        return
+    if document.pop("gapps_dir", None) is None:
+        return
+    fd, tmp = tempfile.mkstemp(dir=s.DROIDLOOM_CELL.parent, prefix=".cell-")
+    with os.fdopen(fd, "w") as out:
+        json.dump(document, out, indent=2)
+        out.write("\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, s.DROIDLOOM_CELL)
+
+
+def android_gapps(user, on, fresh_ok):
+    """Google apps are part of Android's storage: they can only be added to,
+    or left out of, storage where Android never started.  Otherwise, with
+    --fresh-storage, Android starts over and the old storage is kept aside."""
+    if s.cell_gapps() == on:
+        print(f"Google apps already {'on' if on else 'off'}")
+        return
+    fresh = storage_fresh(user.pw_uid)
+    if not fresh and not fresh_ok:
+        fail("Android has already started; changing Google apps needs fresh storage", 4)
+    stop_android(user)
+    aside = None
+    if not fresh:
+        data = s.android_data(user.pw_uid)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        aside = data.with_name(f"data-before-google-apps-{'on' if on else 'off'}-{stamp}")
+        os.rename(data, aside)
+    if on:
+        run(["dnf", "-y", "-q", "install", s.GAPPS_PACKAGE])
+    else:
+        run(["dnf", "-y", "-q", "remove", s.GAPPS_PACKAGE])
+        drop_gapps_from_cell()
+    set_up(user)
+    if s.cell_gapps() != on:
+        fail("Google apps could not be " + ("turned on" if on else "turned off"))
+    print(f"Google apps {'on' if on else 'off'}"
+          + (f"; the previous Android storage is kept in {aside}" if aside else ""))
+
+
+def android_main(argv):
+    supported, reason = s.android_supported()
+    if not supported:
+        fail(f"Android apps are not available here ({reason})", 3)
+    user = caller()
+    command, options = argv[0], argv[2:]
+    if command == "install":
+        android_install(user, "--gapps" in options)
+        return 0
+    if command == "uninstall":
+        android_uninstall(user, "--erase-data" in options)
+        return 0
+    if not s.android_status(user.pw_uid).installed:
+        fail("Android apps are not installed")
+    if command == "enable":
+        subprocess.run(["systemctl", "unmask", s.DROIDLOOM_SERVICE], check=False, timeout=60)
+        if s.cell_owner() != user.pw_uid:
+            set_up(user)
+        print("Android apps on")
+    elif command == "disable":
+        stop_android(user)
+        run(["systemctl", "mask", s.DROIDLOOM_SERVICE], timeout=60)
+        print("Android apps off")
+    elif command == "gapps" and options and options[0] in ("on", "off"):
+        android_gapps(user, options[0] == "on", "--fresh-storage" in options)
+    else:
+        fail(__doc__.strip(), 2)
+    return 0
+
+
 def main(argv):
+    if len(argv) >= 2 and argv[1] == s.ANDROID:
+        return android_main(argv)
     if len(argv) < 2 or argv[1] != s.X86:
         fail(__doc__.strip(), 2)
     supported, reason = s.x86_supported()

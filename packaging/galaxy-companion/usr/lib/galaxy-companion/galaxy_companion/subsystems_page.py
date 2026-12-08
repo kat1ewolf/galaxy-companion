@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Subsystems page: optional support for programs made for other systems.
 
-One group per subsystem.  Each one is downloaded with dnf on request and can
+One group per subsystem (x86 programs with FEX, Android apps with
+Droidloom).  Each one is downloaded with dnf on request and can
 be removed again; a clean installation has none.  Every change goes through
 pkexec and galaxy-companion-subsystems, so it asks for an administrator's
 password.  See subsystems.py and docs/subsystems.md.
@@ -53,14 +54,16 @@ class SubsystemsPage(Adw.PreferencesPage):
 
         self.x86_settings = Adw.PreferencesGroup(
             title=_("x86 settings"),
-            description=_("Changes apply to x86 programs started afterwards."),
+            description=_("Changes apply to x86 programs started afterwards.") + "\n"
+            + _("x86 processors keep memory accesses in order; this tablet's does not, so FEX "
+                "adds the ordering.") + " "
+            + _("The tablet's own drivers are faster; the x86 drivers are emulated like the "
+                "rest of the program."),
         )
         self.add(self.x86_settings)
 
         self.ordering = Adw.ComboRow(
             title=_("Memory ordering"),
-            subtitle=_("x86 processors keep memory accesses in order; this tablet's does "
-                       "not, so FEX adds the ordering."),
             model=Gtk.StringList.new([_("Standard"), _("Strict (most compatible, slower)"),
                                       _("Fast (may break some programs)")]),
         )
@@ -69,8 +72,6 @@ class SubsystemsPage(Adw.PreferencesPage):
 
         self.graphics = Adw.ComboRow(
             title=_("Graphics drivers"),
-            subtitle=_("The tablet's own drivers are faster; the x86 drivers are emulated "
-                       "like the rest of the program."),
             model=Gtk.StringList.new([_("x86 drivers (emulated)"), _("Tablet's drivers")]),
         )
         self.graphics.connect("notify::selected", self._x86_settings_changed)
@@ -81,11 +82,93 @@ class SubsystemsPage(Adw.PreferencesPage):
         self.size_row.add_suffix(self.size_label)
         self.x86_settings.add(self.size_row)
 
+        self._build_android()
         self._refresh()
+
+    def _build_android(self):
+        self.android_group = Adw.PreferencesGroup(
+            title=_("Android apps"),
+            description=_("Run Android apps in their own windows, with Droidloom. Opening "
+                          "an APK file installs it."),
+        )
+        self.add(self.android_group)
+        self.android_state = Adw.ActionRow(title=_("Android support"))
+        self.android_state.add_prefix(Gtk.Image(icon_name="phone-symbolic"))
+        self.android_spinner = Adw.Spinner(visible=False)
+        self.android_state.add_suffix(self.android_spinner)
+        self.android_button = Gtk.Button(valign=Gtk.Align.CENTER)
+        self.android_button.connect("clicked", self._android_install_clicked)
+        self.android_state.add_suffix(self.android_button)
+        self.android_group.add(self.android_state)
+
+        self.android_enabled = Adw.SwitchRow(
+            title=_("Allow Android apps"),
+            subtitle=_("Android starts when you open an Android app, and stops when you "
+                       "stop it on the Android apps page."),
+        )
+        self.android_enabled.connect("notify::active", self._android_enabled_changed)
+        self.android_group.add(self.android_enabled)
+
+        self.android_settings = Adw.PreferencesGroup(title=_("Android settings"))
+        self.add(self.android_settings)
+        self.gapps = Adw.SwitchRow(
+            title=_("Google services"),
+            subtitle=_("Google Play Store and Play services (about 450 MB). Changing this "
+                       "after Android has started means starting over with empty Android "
+                       "storage."),
+        )
+        self.gapps.connect("notify::active", self._gapps_changed)
+        self.android_settings.add(self.gapps)
+        self.android_size_row = Adw.ActionRow(title=_("Storage used"))
+        self.android_size_label = Gtk.Label(css_classes=["dim-label"])
+        self.android_size_row.add_suffix(self.android_size_label)
+        self.android_settings.add(self.android_size_row)
 
     # -- state -------------------------------------------------------------------
 
     def _refresh(self):
+        self._refresh_x86()
+        self._refresh_android()
+        self._set_sensitive(not self.busy)
+        refresh = getattr(self.window, "refresh_android_apps_page", None)
+        if refresh:
+            refresh()
+
+    def _refresh_android(self):
+        status = subsystems.android_status()
+        self.syncing = True
+        try:
+            if not status.supported:
+                self.android_state.set_subtitle(_("Not available on this device"))
+                for widget in (self.android_button, self.android_enabled, self.android_settings):
+                    widget.set_visible(False)
+                return
+            self.android_button.set_visible(True)
+            if status.installed:
+                if not status.owner:
+                    state = _("Installed for another user")
+                elif status.enabled:
+                    state = _("Installed and on")
+                else:
+                    state = _("Installed, turned off")
+                self.android_state.set_subtitle(state)
+                self.android_button.set_label(_("Uninstall"))
+                self.android_button.remove_css_class("suggested-action")
+                self.android_button.add_css_class("destructive-action")
+            else:
+                self.android_state.set_subtitle(_("Not installed · about 900 MB to download"))
+                self.android_button.set_label(_("Install"))
+                self.android_button.remove_css_class("destructive-action")
+                self.android_button.add_css_class("suggested-action")
+            self.android_enabled.set_visible(status.installed)
+            self.android_enabled.set_active(status.enabled and status.owner)
+            self.android_settings.set_visible(status.installed)
+            self.gapps.set_active(status.gapps)
+            self.android_size_label.set_label(subsystems.human_size(status.size))
+        finally:
+            self.syncing = False
+
+    def _refresh_x86(self):
         status = subsystems.x86_status()
         self.syncing = True
         try:
@@ -115,12 +198,14 @@ class SubsystemsPage(Adw.PreferencesPage):
             self.size_label.set_label(subsystems.human_size(status.size))
         finally:
             self.syncing = False
-        self._set_sensitive(not self.busy)
 
     def _set_sensitive(self, sensitive):
-        for widget in (self.x86_button, self.x86_enabled, self.ordering, self.graphics):
+        for widget in (self.x86_button, self.x86_enabled, self.ordering, self.graphics,
+                       self.android_button, self.android_enabled, self.gapps):
             widget.set_sensitive(sensitive)
-        self.x86_spinner.set_visible(not sensitive)
+        if sensitive:
+            self.x86_spinner.set_visible(False)
+            self.android_spinner.set_visible(False)
 
     # -- actions -----------------------------------------------------------------
 
@@ -137,19 +222,20 @@ class SubsystemsPage(Adw.PreferencesPage):
             def response(_dialog, answer):
                 if answer == "uninstall":
                     self._run(["uninstall", subsystems.X86], _("Removing x86 support…"),
-                              _("x86 support could not be removed"))
+                              _("x86 support could not be removed"), self.x86_state)
             dialog.connect("response", response)
             dialog.present(self.window)
             return
         self._run(["install", subsystems.X86],
                   _("Downloading and installing x86 support. This can take several minutes."),
-                  _("x86 support could not be installed"))
+                  _("x86 support could not be installed"), self.x86_state)
 
     def _x86_enabled_changed(self, row, _param):
         if self.syncing or self.busy:
             return
         command = "enable" if row.get_active() else "disable"
-        self._run([command, subsystems.X86], None, _("x86 support could not be changed"))
+        self._run([command, subsystems.X86], None, _("x86 support could not be changed"),
+                  self.x86_state)
 
     def _x86_settings_changed(self, _row, _param):
         if self.syncing or self.busy:
@@ -157,13 +243,99 @@ class SubsystemsPage(Adw.PreferencesPage):
         ordering = ORDERING_CHOICES[self.ordering.get_selected()]
         graphics = GRAPHICS_CHOICES[self.graphics.get_selected()]
         self._run(["configure", subsystems.X86, ordering, graphics], None,
-                  _("x86 settings could not be saved"))
+                  _("x86 settings could not be saved"), self.x86_state)
 
-    def _run(self, arguments, working, failure):
+    # -- Android actions ---------------------------------------------------------
+
+    def _android_install_clicked(self, _button):
+        status = subsystems.android_status()
+        if status.installed:
+            dialog = Adw.AlertDialog(
+                heading=_("Uninstall Android apps?"),
+                body=_("Android and its apps will be removed. Android's storage (apps, "
+                       "their data and accounts) is kept for a later installation unless "
+                       "you erase it too."),
+            )
+            dialog.add_response("cancel", _("Cancel"))
+            dialog.add_response("keep", _("Uninstall"))
+            dialog.add_response("erase", _("Uninstall and Erase"))
+            dialog.set_response_appearance("keep", Adw.ResponseAppearance.DESTRUCTIVE)
+            dialog.set_response_appearance("erase", Adw.ResponseAppearance.DESTRUCTIVE)
+
+            def response(_dialog, answer):
+                if answer in ("keep", "erase"):
+                    self._run(["uninstall", subsystems.ANDROID]
+                              + (["--erase-data"] if answer == "erase" else []),
+                              _("Removing Android apps…"),
+                              _("Android apps could not be removed"), self.android_state)
+            dialog.connect("response", response)
+            dialog.present(self.window)
+            return
+        dialog = Adw.AlertDialog(
+            heading=_("Install Android apps?"),
+            body=_("About 900 MB is downloaded. Google services (Play Store) can only be "
+                   "added before Android first starts: include them now?"),
+        )
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("plain", _("Without Google"))
+        dialog.add_response("gapps", _("With Google"))
+        dialog.set_response_appearance("gapps", Adw.ResponseAppearance.SUGGESTED)
+
+        def answered(_dialog, answer):
+            if answer in ("plain", "gapps"):
+                self._run(["install", subsystems.ANDROID]
+                          + (["--gapps"] if answer == "gapps" else []),
+                          _("Downloading and installing Android. This can take several minutes."),
+                          _("Android apps could not be installed"), self.android_state)
+        dialog.connect("response", answered)
+        dialog.present(self.window)
+
+    def _android_enabled_changed(self, row, _param):
+        if self.syncing or self.busy:
+            return
+        command = "enable" if row.get_active() else "disable"
+        self._run([command, subsystems.ANDROID], None,
+                  _("Android apps could not be changed"), self.android_state)
+
+    def _gapps_changed(self, row, _param):
+        if self.syncing or self.busy:
+            return
+        on = row.get_active()
+        arguments = ["gapps", subsystems.ANDROID, "on" if on else "off"]
+
+        def fresh_needed():
+            dialog = Adw.AlertDialog(
+                heading=_("Start Android over?"),
+                body=_("Android has already been used, and Google services can only be "
+                       "changed on empty storage. Android starts over: its current apps, "
+                       "data and accounts are set aside (kept on disk, not deleted)."),
+            )
+            dialog.add_response("cancel", _("Cancel"))
+            dialog.add_response("go", _("Start Over"))
+            dialog.set_response_appearance("go", Adw.ResponseAppearance.DESTRUCTIVE)
+
+            def answered(_dialog, answer):
+                if answer == "go":
+                    self._run(arguments + ["--fresh-storage"], working,
+                              _("Google services could not be changed"), self.android_state)
+                else:
+                    self._refresh()
+            dialog.connect("response", answered)
+            dialog.present(self.window)
+
+        working = (_("Adding Google services…") if on else _("Removing Google services…"))
+        self._run(arguments, working, _("Google services could not be changed"),
+                  self.android_state, on_status={4: fresh_needed})
+
+    # -- running the helper ------------------------------------------------------
+
+    def _run(self, arguments, working, failure, state_row, on_status=None):
         self.busy = True
         self._set_sensitive(False)
+        spinner = self.android_spinner if state_row is self.android_state else self.x86_spinner
+        spinner.set_visible(True)
         if working:
-            self.x86_state.set_subtitle(working)
+            state_row.set_subtitle(working)
         try:
             process = Gio.Subprocess.new(["pkexec", subsystems.HELPER, *arguments],
                                          Gio.SubprocessFlags.STDERR_PIPE
@@ -171,15 +343,21 @@ class SubsystemsPage(Adw.PreferencesPage):
         except GLib.Error as error:
             self._done(False, error.message, failure)
             return
-        process.communicate_utf8_async(None, None, self._finished, failure)
+        process.communicate_utf8_async(None, None, self._finished, (failure, on_status or {}))
 
-    def _finished(self, process, result, failure):
+    def _finished(self, process, result, data):
+        failure, on_status = data
         try:
             _ok, _out, err = process.communicate_utf8_finish(result)
         except GLib.Error as error:
             self._done(False, error.message, failure)
             return
         status = process.get_exit_status() if process.get_if_exited() else -1
+        if status in on_status:
+            self.busy = False
+            self._refresh()
+            on_status[status]()
+            return
         # 126/127: pkexec's own refusal (authentication dismissed): no message.
         cancelled = status in (126, 127)
         self._done(process.get_successful() or cancelled, (err or "").strip(), failure)

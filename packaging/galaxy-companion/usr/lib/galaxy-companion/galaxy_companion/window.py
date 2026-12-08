@@ -23,6 +23,7 @@ from . import speaker_protection
 from . import equalizer
 from .sound_page import SoundPage
 from .subsystems_page import SubsystemsPage
+from .android_apps_page import AndroidAppsPage
 from . import subsystems
 from .developer_page import DeveloperPage
 from .navigation import Navigation
@@ -283,8 +284,16 @@ class CompanionWindow(Adw.ApplicationWindow):
             self.view_stack.add_titled_with_icon(
                 self._gnome_page(gnome_groups), "gnome", "GNOME", "preferences-desktop-symbolic"
             )
-        # Optional support for programs made for other systems (x86 for now).
-        if subsystems.x86_supported()[0]:
+        # Optional support for programs made for other systems: x86 programs
+        # and Android apps.  The Android apps page is there whenever Android
+        # can run, and shown while the subsystem is installed and on.
+        self.android_apps_stack_page = None
+        if subsystems.android_supported()[0]:
+            self.android_apps_stack_page = self.view_stack.add_titled_with_icon(
+                AndroidAppsPage(self), "android-apps", _("Android apps"), "phone-symbolic"
+            )
+            self.refresh_android_apps_page()
+        if subsystems.x86_supported()[0] or subsystems.android_supported()[0]:
             self.view_stack.add_titled_with_icon(
                 SubsystemsPage(self), "subsystems", _("Subsystems"), "applications-system-symbolic"
             )
@@ -328,6 +337,14 @@ class CompanionWindow(Adw.ApplicationWindow):
         initial = os.environ.get("GALAXY_COMPANION_PAGE")
         if initial and self.view_stack.get_child_by_name(initial) is not None:
             self.view_stack.set_visible_child_name(initial)
+
+    def refresh_android_apps_page(self):
+        """Show the Android apps page while the subsystem is installed and on."""
+        if self.android_apps_stack_page is None:
+            return
+        status = subsystems.android_status()
+        self.android_apps_stack_page.set_visible(status.installed and status.enabled
+                                                 and status.owner)
 
     def refresh_update_badge(self):
         if self.update_stack_page is not None:
