@@ -144,6 +144,13 @@ class PairingService(dbus.service.Object):
             signal_name="PropertiesChanged",
             path_keyword="path",
         )
+        self.forgetting_bond = False
+        self.bus.add_signal_receiver(
+            self.device_disconnected,
+            dbus_interface=DEVICE_IFACE,
+            signal_name="Disconnected",
+            path_keyword="path",
+        )
 
     @staticmethod
     def _load_remote_enabled():
@@ -362,6 +369,52 @@ class PairingService(dbus.service.Object):
             except dbus.DBusException as error:
                 if error.get_dbus_name() != "org.bluez.Error.NotConnected":
                     print(f"S Pen disconnect failed: {error.get_dbus_name()}", flush=True)
+
+    def device_disconnected(self, reason, _message="", path=None):
+        """Replace a bond the pen has forgotten as soon as it says so.
+
+        When the pen no longer holds this host's key it refuses encryption
+        ("PIN or Key Missing") and BlueZ drops the link with an
+        authentication reason.  That happens after the pen has been paired
+        with another system on the same Bluetooth address (One UI in dual
+        boot).  Every later connection fails the same way, and BlueZ keeps
+        reconnecting a trusted device every few seconds without ever calling
+        Connect, so the timed-out-Connect counter rarely saw it.
+        """
+        if str(reason) != "org.bluez.Reason.Authentication" or not self.remote_enabled:
+            return
+        if self.pairing or self.repairing_bond or self.forgetting_bond:
+            return
+        properties = self.devices().get(path)
+        if (
+            properties is None
+            or not is_spen(properties)
+            or not properties.get("Paired", False)
+        ):
+            return
+        if self.docked():
+            self.recover_stale_bond(path, "key the pen no longer has")
+            return
+        # Away from the dock the pen cannot be paired again; dropping the dead
+        # bond stops the reconnect loop, and the next dock pairs it afresh.
+        self.forgetting_bond = True
+        print("S Pen rejected its key; forgetting it until the next dock", flush=True)
+
+        def done(*_args):
+            self.forgetting_bond = False
+            self.connect_failures.pop(path, None)
+
+        def failed(error):
+            self.forgetting_bond = False
+            if error.get_dbus_name() != "org.bluez.Error.DoesNotExist":
+                print(f"Could not forget S Pen: {error.get_dbus_name()}", flush=True)
+
+        try:
+            self.adapter.RemoveDevice(
+                dbus.ObjectPath(path), reply_handler=done, error_handler=failed
+            )
+        except dbus.DBusException as error:
+            failed(error)
 
     def repair_stale_bond(self, path):
         """Replace a host bond which the docked pen no longer recognises."""

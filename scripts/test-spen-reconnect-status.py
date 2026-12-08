@@ -116,4 +116,43 @@ tick_scope["tick"](deferred)
 deferred.recover_stale_bond.assert_called_once_with("/pen", "after next dock")
 assert deferred.repair_on_next_dock is False
 
+# The pen refusing its key ("PIN or Key Missing", reason Authentication):
+# docked, the bond is replaced at once; undocked, it is dropped so BlueZ
+# stops reconnecting; any other reason is left alone.
+disc_method = next(node for node in ast.walk(tree)
+                   if isinstance(node, ast.FunctionDef) and node.name == "device_disconnected")
+disc_scope = {"is_spen": lambda properties: properties.get("Name", "").startswith("SPEN"),
+              "dbus": SimpleNamespace(ObjectPath=str,
+                                      DBusException=type("DBusException", (Exception,), {}))}
+exec(compile(ast.Module(body=[disc_method], type_ignores=[]), str(source), "exec"), disc_scope)
+disconnected = disc_scope["device_disconnected"]
+AUTH = "org.bluez.Reason.Authentication"
+PEN = {"/pen": {"Name": "SPEN 02", "Paired": True}}
+
+
+def disc_state(docked):
+    return SimpleNamespace(
+        remote_enabled=True, pairing=False, repairing_bond=False, forgetting_bond=False,
+        docked=lambda: docked, devices=lambda: PEN, connect_failures={},
+        recover_stale_bond=Mock(return_value=True),
+        adapter=SimpleNamespace(RemoveDevice=Mock()),
+    )
+
+
+docked_pen = disc_state(True)
+disconnected(docked_pen, AUTH, "", path="/pen")
+docked_pen.recover_stale_bond.assert_called_once_with("/pen", "key the pen no longer has")
+docked_pen.adapter.RemoveDevice.assert_not_called()
+
+away = disc_state(False)
+disconnected(away, AUTH, "", path="/pen")
+away.recover_stale_bond.assert_not_called()
+away.adapter.RemoveDevice.assert_called_once()
+assert away.forgetting_bond is True
+
+timeout = disc_state(True)
+disconnected(timeout, "org.bluez.Reason.Timeout", "", path="/pen")
+timeout.recover_stale_bond.assert_not_called()
+timeout.adapter.RemoveDevice.assert_not_called()
+
 print("PASS: docked stale-bond recovery and connection/readiness status")
