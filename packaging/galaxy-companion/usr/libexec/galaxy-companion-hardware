@@ -1765,14 +1765,19 @@ class HardwareService:
         battery = self.ble_battery
         if battery < 0 and capacity.isdigit():
             battery = min(100, max(0, int(capacity)))
+        # Written only when they change: this runs every second, and every
+        # dconf write wakes the writer, the disk and each settings watcher.
         if battery >= 0:
-            self.settings.set_int("last-pen-battery", battery)
+            if self.settings.get_int("last-pen-battery") != battery:
+                self.settings.set_int("last-pen-battery", battery)
         else:
             battery = self.settings.get_int("last-pen-battery")
         keyboard_present, keyboard_model, keyboard_name = self._keyboard_info()
         if keyboard_present and keyboard_model:
-            self.settings.set_string("known-keyboard-model", keyboard_model)
-            self.settings.set_string("known-keyboard-name", keyboard_name)
+            if self.settings.get_string("known-keyboard-model") != keyboard_model:
+                self.settings.set_string("known-keyboard-model", keyboard_model)
+            if self.settings.get_string("known-keyboard-name") != keyboard_name:
+                self.settings.set_string("known-keyboard-name", keyboard_name)
         self._publish(State(
             PenState="docked" if docked else ("nearby" if self.ble_connected else ("paired" if self.ble_paired else ("unpaired" if self.wacom else "unavailable"))),
             PenOrientation=orientation if docked else "unknown",
