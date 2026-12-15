@@ -10,10 +10,13 @@ password.  See subsystems.py and docs/subsystems.md.
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from . import subsystems
-from .i18n import _
+from .i18n import N_, _
 
 ORDERING_CHOICES = ("standard", "strict", "fast")
 GRAPHICS_CHOICES = ("emulated", "host")
+# Labels for subsystems.ANDROID_DENSITIES, smallest first.
+ANDROID_SIZE_LABELS = (N_("Smallest"), N_("Smaller"), N_("Small"), N_("Same as the desktop"),
+                       N_("Large"), N_("Largest (Droidloom's default)"))
 
 
 class SubsystemsPage(Adw.PreferencesPage):
@@ -134,6 +137,14 @@ class SubsystemsPage(Adw.PreferencesPage):
         )
         self.alarms.connect("notify::active", self._alarms_changed)
         self.android_settings.add(self.alarms)
+        self.android_size = Adw.ComboRow(
+            title=_("App size"),
+            subtitle=_("How big Android apps draw their text and controls. Open windows "
+                       "change at once."),
+            model=Gtk.StringList.new([_(label) for label in ANDROID_SIZE_LABELS]),
+        )
+        self.android_size.connect("notify::selected", self._android_size_changed)
+        self.android_settings.add(self.android_size)
         self.android_size_row = Adw.ActionRow(title=_("Storage used"))
         self.android_size_label = Gtk.Label(css_classes=["dim-label"])
         self.android_size_row.add_suffix(self.android_size_label)
@@ -181,6 +192,9 @@ class SubsystemsPage(Adw.PreferencesPage):
             self.gapps.set_active(status.gapps)
             self.autostart.set_active(status.autostart)
             self.alarms.set_active(status.alarm_wakes)
+            densities = subsystems.ANDROID_DENSITIES
+            self.android_size.set_selected(min(range(len(densities)),
+                                               key=lambda i: abs(densities[i] - status.density)))
             self.android_size_label.set_label(subsystems.human_size(status.size))
         finally:
             self.syncing = False
@@ -351,6 +365,14 @@ class SubsystemsPage(Adw.PreferencesPage):
         try:
             subsystems.set_android_autostart(row.get_active())
         except Exception as error:  # noqa: BLE001 - shown to the user
+            self._done(False, str(error), _("Android apps could not be changed"))
+
+    def _android_size_changed(self, row, _param):
+        if self.syncing:
+            return
+        try:
+            subsystems.set_android_density(subsystems.ANDROID_DENSITIES[row.get_selected()])
+        except (OSError, ValueError) as error:
             self._done(False, str(error), _("Android apps could not be changed"))
 
     def _alarms_changed(self, row, _param):

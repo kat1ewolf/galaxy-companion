@@ -145,6 +145,15 @@ Once installed and on:
   hours). The port's Droidloom build reports the tablet as
   `tablet-alarm-clocks` unless `/etc/droidloom/host-wake-alarms` says `all`
   (`packaging/droidloom/patches/0002`); it applies when Android next starts.
+- **App size** (Droidloom's default, "Largest"). How big Android draws its
+  text and controls, from Smallest to Largest: 112, 128, 144, 160, 192 or 230
+  dots per inch per unit of the display's scale, written as `dpiPerScale`
+  to `~/.config/droidloom/density-v1.json` (any per-display `outputs` stay).
+  Droidloom's presenter watches that file, so open windows change at once,
+  and Android need not be running (`droidloomctl dpi` would start it).
+  "Same as the desktop" is 160, Android's baseline: an Android dp is one of
+  GNOME's logical pixels.  Droidloom's 230 is sized for phones and draws
+  everything about 1.4 times larger on a tablet.
 - **Storage used**: what Droidloom's packages take on disk (Android's own
   storage is not counted).
 

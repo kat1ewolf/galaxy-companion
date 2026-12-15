@@ -227,6 +227,8 @@ class AndroidStatus:
     autostart: bool = False
     # Every Android alarm may wake the tablet (not only alarm clocks).
     alarm_wakes: bool = False
+    # Droidloom's density per unit of scale (ANDROID_DENSITIES).
+    density: int = 230
     size: int = 0
 
 
@@ -307,6 +309,49 @@ def set_android_autostart(on):
                     DROIDLOOM_SESSION_SERVICE], capture_output=True, check=True, timeout=30)
 
 
+# How big Android apps draw: Droidloom's presenter lays every window out at
+# this many dots per inch per unit of the display's scale, read from the
+# user's density-v1.json and applied to open windows at once (Droidloom's
+# docs/architecture.md).  160 is Android's baseline: Android's dp then match
+# the desktop's logical pixels.  Without the file Droidloom uses 230, sized
+# for phones, which on a tablet draws everything about 1.4 times larger.
+ANDROID_DENSITY_DEFAULT = 230
+ANDROID_DENSITIES = (112, 128, 144, 160, 192, 230)
+
+
+def android_density_file():
+    config = os.environ.get("XDG_CONFIG_HOME")
+    root = Path(config) if config and Path(config).is_absolute() else Path.home() / ".config"
+    return root / "droidloom" / "density-v1.json"
+
+
+def android_density(path=None):
+    """Droidloom's dots per inch per unit of scale for every display."""
+    try:
+        value = json.loads((path or android_density_file()).read_text()).get("dpiPerScale")
+    except (OSError, ValueError, AttributeError):
+        return ANDROID_DENSITY_DEFAULT
+    return int(value) if isinstance(value, (int, float)) and 72 <= value <= 1280 \
+        else ANDROID_DENSITY_DEFAULT
+
+
+def set_android_density(dpi, path=None):
+    """Set dpiPerScale, keeping any per-display sizes (as `droidloomctl dpi`
+    does, without starting Android)."""
+    path = path or android_density_file()
+    try:
+        densities = json.loads(path.read_text())
+        if not isinstance(densities, dict):
+            raise ValueError(f"{path} is not a JSON object")
+    except FileNotFoundError:
+        densities = {}
+    densities["dpiPerScale"] = int(dpi)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(densities, indent=2) + "\n")
+    os.replace(temporary, path)
+
+
 def android_data(uid, users=None):
     """Android's storage for this desktop user (see Droidloom's INSTALL.md)."""
     return (users or DROIDLOOM_USERS) / str(uid) / "data"
@@ -330,4 +375,5 @@ def android_status(uid=None):
     status.alarm_wakes = alarm_wakes()
     if uid == os.getuid():
         status.autostart = android_autostart()
+        status.density = android_density()
     return status
