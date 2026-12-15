@@ -16,11 +16,14 @@ It also asks Android's other USB question, "Allow access to tablet data?",
 where the port serves the owner's files over MTP (gts9p-mtp: uMTP-Responder
 in this session, its storage locked).  When a computer configures the
 tablet's MTP function, the prompt waits for the screen to be unlocked like
-the adb one; Allow unlocks the storage (umtprd -cmd:unlock), and unplugging
-locks it again.  The two prompts are separate windows, each answered on its
-own: answering one never closes or delays the other, and nothing here makes
-the USB connection start over (a computer waiting on an adb prompt keeps
-waiting).
+the adb one.  Allow unlocks the storage (umtprd -cmd:unlock) and then has
+the tablet reconnect once, as Android does when it switches to file
+transfer: computers read the storage list when the device connects (KDE's
+kmtpd ignores MTP's StoreAdded event).  Unplugged for LOCK_AFTER_SECONDS,
+the storage locks again and the next connection asks anew; a shorter drop
+(that reconnect) does neither.  The two prompts are separate windows, each
+answered on its own; a computer waiting on an adb prompt reconnects and asks
+again.
 """
 import subprocess
 from collections import deque
@@ -45,6 +48,7 @@ ANSWER_SECONDS = 60
 MTP_FFS = Path("/dev/usb-ffs/mtp")
 UMTPRD = "/usr/bin/umtprd"
 USB_POLL_SECONDS = 2
+LOCK_AFTER_SECONDS = 5
 
 
 class Agent(Adw.Application):
@@ -61,6 +65,7 @@ class Agent(Adw.Application):
         self.mtp_connected = False
         self.mtp_asked = False
         self.mtp_window = None
+        self.mtp_gone_since = None
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -250,17 +255,32 @@ class Agent(Adw.Application):
 
     def _usb_poll(self):
         connected = self._mtp_host_connected()
-        if connected and not self.mtp_connected:
-            self.mtp_connected = True
-            self.mtp_asked = False
-            self._mtp_prompt()
-        elif not connected and self.mtp_connected:
-            # Unplugged: lock the files again; the next computer is asked anew.
+        now = GLib.get_monotonic_time() / 1e6
+        if connected:
+            self.mtp_gone_since = None
+            if not self.mtp_connected:
+                self.mtp_connected = True
+                self._mtp_prompt()
+        elif self.mtp_connected:
             self.mtp_connected = False
+            self.mtp_gone_since = now
+        elif self.mtp_gone_since is not None and now - self.mtp_gone_since >= LOCK_AFTER_SECONDS:
+            # Unplugged: lock the files again; the next computer is asked anew.
+            self.mtp_gone_since = None
             self.mtp_asked = False
             self._umtprd("lock")
             self._close_mtp_prompt()
         return True
+
+    @staticmethod
+    def _request_reconnect():
+        """gts9p-usb-gadget reconnects the tablet when this file appears."""
+        directory = Path(GLib.get_user_runtime_dir()) / "gts9p-mtp"
+        try:
+            directory.mkdir(exist_ok=True)
+            (directory / "reconnect").touch()
+        except OSError as error:
+            print(f"usb agent: cannot ask for a reconnect: {error}", file=sys.stderr)
 
     def _close_mtp_prompt(self):
         if self.mtp_window is not None:
@@ -294,6 +314,7 @@ class Agent(Adw.Application):
                 return
             if allowed and self.mtp_connected:
                 self._umtprd("unlock")
+                self._request_reconnect()
             self._close_mtp_prompt()
 
         deny.connect("clicked", lambda *_a: answer(False))
