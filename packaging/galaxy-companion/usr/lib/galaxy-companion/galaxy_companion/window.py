@@ -1173,6 +1173,8 @@ class CompanionWindow(Adw.ApplicationWindow):
          N_("A quick settings toggle and brightness slider for the torch."), "flashlight"),
         ("spen-dock@agcarbajo.github.io", N_("S Pen dock"),
          N_("Shows the S Pen and its charge when it is put back in its silo."), "spen-dock"),
+        ("touchup@mityax", N_("TouchUp"),
+         N_("Touch gestures, an Android-style navigation bar and a better on-screen keyboard."), None),
     )
 
     def _gnome_groups(self):
@@ -1183,7 +1185,8 @@ class CompanionWindow(Adw.ApplicationWindow):
         )
         shown = set()
         for uuid, title, subtitle, feature in self.GNOME_TILES:
-            if (not self.device.has(feature) or title in shown or not gnome.installed(uuid)
+            if ((feature is not None and not self.device.has(feature)) or title in shown
+                    or not gnome.installed(uuid)
                     or (feature == "dual-boot" and not boot_sets.available())):
                 continue
             shown.add(title)

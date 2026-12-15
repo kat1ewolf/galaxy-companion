@@ -63,6 +63,8 @@
     <!-- Hardware buttons: double press and press-and-hold.  'none' (shown as
          "Do nothing") leaves the button alone; anything else is an action
          from the shared list (actions.py), its target in action-targets. -->
+    <!-- System extensions Galaxy Companion has turned on once (gnome.py). -->
+    <key name="extensions-enabled-once" type="as"><default>[]</default></key>
     <key name="button-power-double" type="s"><default>'none'</default></key>
     <key name="button-power-hold" type="s"><default>'none'</default></key>
     <key name="button-volume-up-double" type="s"><default>'none'</default></key>

@@ -49,3 +49,21 @@ def set_enabled(uuid, on):
                        [item for item in shell.get_strv("disabled-extensions") if item != uuid])
         shell.set_boolean("disable-user-extensions", False)
     shell.set_strv("enabled-extensions", current)
+
+
+# System extensions that start out on.  A schema override makes them the
+# default for new users; someone who has ever changed the list keeps theirs,
+# so each is also turned on once here, and never again: turning it off stays.
+DEFAULT_ON = ("touchup@mityax",)
+
+
+def enable_defaults_once(settings, key="extensions-enabled-once"):
+    done = list(settings.get_strv(key))
+    changed = False
+    for uuid in DEFAULT_ON:
+        if uuid not in done and installed(uuid):
+            set_enabled(uuid, True)
+            done.append(uuid)
+            changed = True
+    if changed:
+        settings.set_strv(key, done)

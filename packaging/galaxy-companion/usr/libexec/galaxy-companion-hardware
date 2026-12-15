@@ -25,6 +25,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib/galaxy-companion"))
 from galaxy_companion import device as device_profile  # noqa: E402
 from galaxy_companion.api import Api  # noqa: E402
+from galaxy_companion import gnome  # noqa: E402
 from galaxy_companion import led_rules  # noqa: E402
 from galaxy_companion.led_engine import LedEngine, notification_sources  # noqa: E402
 from galaxy_companion.spen_battery import PenBattery  # noqa: E402
@@ -802,6 +803,12 @@ class HardwareService:
             HardwareButton("volume-down", KEY_VOLUMEDOWN, self.settings, self.execute_mapping, keyboard),
         ]
         self.power_buttons_published = None
+        # The port's default-on system extensions, once per user (GNOME only).
+        try:
+            if gnome.available():
+                gnome.enable_defaults_once(self.settings)
+        except GLib.Error as error:
+            print(f"Cannot enable the default extensions: {error.message}", flush=True)
         try:
             self.notification_bus = dbus.SessionBus()
             for rule in self.notification_matches:
