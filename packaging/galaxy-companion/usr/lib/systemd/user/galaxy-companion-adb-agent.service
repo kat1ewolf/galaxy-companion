@@ -1,8 +1,9 @@
 [Unit]
-Description=Galaxy Companion: answer adb debugging prompts
+Description=Galaxy Companion: answer USB debugging and USB file access prompts
 Documentation=file:///usr/lib/galaxy-companion/galaxy_companion/adb.py
-# Only where the port ships its adbd; idle until debugging is turned on.
-ConditionPathExists=/usr/libexec/gts9u-adbd/adbd
+# Only where the port ships its adbd or an MTP responder; idle until needed.
+ConditionPathExists=|/usr/libexec/gts9u-adbd/adbd
+ConditionPathExists=|/usr/bin/umtprd
 PartOf=graphical-session.target
 After=graphical-session.target
 

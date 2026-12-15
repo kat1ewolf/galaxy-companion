@@ -11,8 +11,20 @@ refused after a minute, because adbd asks about one computer at a time.
 
 Started with the graphical session; it does nothing until the owner turns
 debugging on and the daemon's socket appears.
+
+It also asks Android's other USB question, "Allow access to tablet data?",
+where the port serves the owner's files over MTP (gts9p-mtp: uMTP-Responder
+in this session, its storage locked).  When a computer configures the
+tablet's MTP function, the prompt waits for the screen to be unlocked like
+the adb one; Allow unlocks the storage (umtprd -cmd:unlock), and unplugging
+locks it again.  The two prompts are separate windows, each answered on its
+own: answering one never closes or delays the other, and nothing here makes
+the USB connection start over (a computer waiting on an adb prompt keeps
+waiting).
 """
+import subprocess
 from collections import deque
+import os
 from pathlib import Path
 import sys
 
@@ -30,6 +42,9 @@ from galaxy_companion.i18n import _  # noqa: E402
 APP_ID = "io.github.agcarbajo.GalaxyCompanion.AdbAgent"
 CONNECT_SECONDS = 3
 ANSWER_SECONDS = 60
+MTP_FFS = Path("/dev/usb-ffs/mtp")
+UMTPRD = "/usr/bin/umtprd"
+USB_POLL_SECONDS = 2
 
 
 class Agent(Adw.Application):
@@ -43,6 +58,9 @@ class Agent(Adw.Application):
         self.expiry = 0
         self.locked = False
         self.screensaver = None
+        self.mtp_connected = False
+        self.mtp_asked = False
+        self.mtp_window = None
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -50,6 +68,8 @@ class Agent(Adw.Application):
         self._watch_screensaver()
         GLib.timeout_add_seconds(CONNECT_SECONDS, self._connect)
         self._connect()
+        if Path(UMTPRD).exists():
+            GLib.timeout_add_seconds(USB_POLL_SECONDS, self._usb_poll)
 
     def do_activate(self):
         pass
@@ -73,6 +93,7 @@ class Agent(Adw.Application):
             self.locked = bool(parameters.unpack()[0])
             if not self.locked:
                 self._next_prompt()
+                self._mtp_prompt()
 
     # -- adbd's socket -----------------------------------------------------
 
@@ -204,8 +225,87 @@ class Agent(Adw.Application):
         window.present()
 
 
+    # -- MTP: "Allow access to tablet data?" ------------------------------
+
+    @staticmethod
+    def _mtp_host_connected():
+        """A computer has configured the MTP function this session serves."""
+        if not (MTP_FFS / "ep1").exists() or not MTP_FFS.exists():
+            return False
+        try:
+            if MTP_FFS.stat().st_uid != os.getuid():
+                return False
+            states = [p.read_text().strip() for p in Path("/sys/class/udc").glob("*/state")]
+        except OSError:
+            return False
+        return "configured" in states
+
+    @staticmethod
+    def _umtprd(command):
+        try:
+            subprocess.run([UMTPRD, f"-cmd:{command}"], timeout=5,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"usb agent: umtprd {command}: {error}", file=sys.stderr)
+
+    def _usb_poll(self):
+        connected = self._mtp_host_connected()
+        if connected and not self.mtp_connected:
+            self.mtp_connected = True
+            self.mtp_asked = False
+            self._mtp_prompt()
+        elif not connected and self.mtp_connected:
+            # Unplugged: lock the files again; the next computer is asked anew.
+            self.mtp_connected = False
+            self.mtp_asked = False
+            self._umtprd("lock")
+            self._close_mtp_prompt()
+        return True
+
+    def _close_mtp_prompt(self):
+        if self.mtp_window is not None:
+            window, self.mtp_window = self.mtp_window, None
+            window.destroy()
+
+    def _mtp_prompt(self):
+        if (not self.mtp_connected or self.mtp_asked or self.mtp_window is not None
+                or self.locked):
+            return
+        self.mtp_asked = True
+        window = Adw.Window(application=self, title=_("USB"), resizable=False,
+                            default_width=420, deletable=True)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=24,
+                      margin_bottom=24, margin_start=24, margin_end=24)
+        box.append(Gtk.Label(label=_("Allow access to tablet data?"), xalign=0, wrap=True,
+                             css_classes=["title-2"]))
+        box.append(Gtk.Label(
+            label=_("The connected computer will be able to see, copy and change the "
+                    "files in your home folder."), xalign=0, wrap=True))
+        buttons = Gtk.Box(spacing=12, halign=Gtk.Align.END, margin_top=12)
+        deny = Gtk.Button(label=_("Deny"))
+        allow = Gtk.Button(label=_("Allow"), css_classes=["suggested-action"])
+        buttons.append(deny)
+        buttons.append(allow)
+        box.append(buttons)
+        window.set_content(box)
+
+        def answer(allowed):
+            if self.mtp_window is not window:
+                return
+            if allowed and self.mtp_connected:
+                self._umtprd("unlock")
+            self._close_mtp_prompt()
+
+        deny.connect("clicked", lambda *_a: answer(False))
+        allow.connect("clicked", lambda *_a: answer(True))
+        window.connect("close-request", lambda *_a: (answer(False), True)[1])
+        self.mtp_window = window
+        window.set_default_widget(deny)
+        window.present()
+
+
 def main():
-    if not adb.available():
+    if not adb.available() and not Path(UMTPRD).exists():
         return 0
     return Agent().run(sys.argv)
 

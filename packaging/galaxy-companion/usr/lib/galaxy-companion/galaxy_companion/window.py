@@ -15,6 +15,7 @@ from .battery_page import BatteryPage
 from . import sensors
 from .sensors_page import SensorsPage
 from . import flashlight
+from . import usb_data
 from . import gnome
 from .flashlight_page import FlashlightPage
 from . import adb
@@ -387,8 +388,45 @@ class CompanionWindow(Adw.ApplicationWindow):
         for setting, title, subtitle in self.HARDWARE_BUTTONS:
             buttons.add(self._action_row(setting, _(title), _(subtitle)))
         page.add(buttons)
+        if usb_data.available():
+            usb = Adw.PreferencesGroup(title="USB")
+            self.usb_data_row = Adw.SwitchRow(
+                title=_("USB data"),
+                subtitle=_("File access, USB debugging and USB devices over the USB-C port. "
+                           "Charging always works. Applies only while Fedora runs."),
+            )
+            self.usb_data_row.add_prefix(Gtk.Image(icon_name="drive-removable-media-symbolic"))
+            self.usb_data_row.set_active(usb_data.enabled())
+            self.usb_data_row.connect("notify::active", self._usb_data_toggled)
+            usb.add(self.usb_data_row)
+            page.add(usb)
         self.system_settings_page = page
         return page
+
+    def _usb_data_toggled(self, row, _param):
+        wanted = row.get_active()
+        if wanted == usb_data.enabled():
+            return
+        row.set_sensitive(False)
+        try:
+            process = Gio.Subprocess.new(
+                ["pkexec", usb_data.HELPER, "on" if wanted else "off"],
+                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
+        except GLib.Error:
+            row.set_active(usb_data.enabled())
+            row.set_sensitive(True)
+            return
+
+        def finished(process, result):
+            try:
+                process.wait_finish(result)
+            except GLib.Error:
+                pass
+            # Whatever happened (a dismissed prompt included), show the truth.
+            row.set_active(usb_data.enabled())
+            row.set_sensitive(True)
+
+        process.wait_async(None, finished)
 
     @staticmethod
     def _page():

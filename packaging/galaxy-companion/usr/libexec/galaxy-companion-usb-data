@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# USB data over the USB-C port on or off (Galaxy Companion > System), through
+# the device's USB gadget manager.  Run with pkexec.  Fedora-side only: the
+# setting is applied by that manager after boot, never by the bootloader.
+#   galaxy-companion-usb-data on|off
+set -eu
+MANAGER=/usr/libexec/gts9p-usb-gadget
+case "${1:-}" in
+	on|off) ;;
+	*) echo "usage: $0 on|off" >&2; exit 2 ;;
+esac
+[ -x "$MANAGER" ] || { echo "no USB gadget manager on this device" >&2; exit 1; }
+exec "$MANAGER" data "$1"
