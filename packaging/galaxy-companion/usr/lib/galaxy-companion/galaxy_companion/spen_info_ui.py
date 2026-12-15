@@ -163,7 +163,8 @@ class PenTestGroup(Adw.PreferencesGroup):
         if pressure is not None:
             parts.append(_("pressure {percent} %").format(percent=round(pressure * 100)))
         if tilt_x is not None and tilt_y is not None:
-            parts.append(_("tilt {x}°, {y}°").format(x=round(tilt_x), y=round(tilt_y)))
+            # GTK normalises tilt to -1..1 (degrees / 90 on Wayland).
+            parts.append(_("tilt {x}°, {y}°").format(x=round(tilt_x * 90), y=round(tilt_y * 90)))
         parts.append(_("button pressed") if button else _("button up"))
         if eraser:
             parts.append(_("eraser"))
