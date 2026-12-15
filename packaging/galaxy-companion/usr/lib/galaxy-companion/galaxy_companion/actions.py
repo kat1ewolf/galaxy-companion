@@ -57,6 +57,12 @@ if not device.current().has("flashlight"):
 PEN_ACTIONS = (DO_NOTHING,) + _SHARED
 KEY_ACTIONS = (KEEP_DEFAULT, DO_NOTHING) + _SHARED
 
+# A hardware button's double press or hold.  "Do nothing" is stored as
+# "none": the button is not intercepted at all and keeps its own behaviour
+# (a single press is never delayed, holding volume still repeats, holding
+# power still asks to shut down).
+BUTTON_ACTIONS = (Action("none", N_("Do nothing"), "action-unavailable-symbolic"),) + _SHARED
+
 # Kept for anything that just needs to know an identifier exists.
 ACTIONS = (KEEP_DEFAULT, DO_NOTHING) + _SHARED
 ACTION_IDS = tuple(action.action_id for action in ACTIONS)
@@ -69,6 +75,8 @@ def actions_for(setting):
     pen gesture.  Passing the list around instead would mean threading it
     through every row, button and dialog for no extra information.
     """
+    if setting.startswith("button-"):
+        return BUTTON_ACTIONS
     return KEY_ACTIONS if setting.startswith("key-") else PEN_ACTIONS
 
 

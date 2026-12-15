@@ -252,10 +252,10 @@ class CompanionWindow(Adw.ApplicationWindow):
             self.view_stack.add_titled_with_icon(
                 sound, "sound", _("Sound & vibration"), "audio-speakers-symbolic"
             )
-        if has("flashlight") and flashlight.available():
-            self.view_stack.add_titled_with_icon(
-                FlashlightPage(), "flashlight", _("Flashlight"), "galaxy-companion-flashlight-symbolic"
-            )
+        # System: the flashlight and what the hardware buttons do.
+        self.view_stack.add_titled_with_icon(
+            self._system_settings_page(), "system", _("System"), "preferences-system-symbolic"
+        )
         if has("notification-led"):
             self.view_stack.add_titled_with_icon(
                 LedPage(self), "led", "LED", "galaxy-companion-led-symbolic"
@@ -356,6 +356,39 @@ class CompanionWindow(Adw.ApplicationWindow):
             self.navigation.show_page(name)
         else:
             self.view_stack.set_visible_child_name(name)
+
+    # Hardware buttons: (settings key, title, subtitle).  Single presses are
+    # the buttons' own (sleep, volume) and are not offered.
+    HARDWARE_BUTTONS = (
+        ("button-power-double", N_("Power: double press"),
+         N_("Waits a moment after one press to tell it from two.")),
+        ("button-power-hold", N_("Power: press and hold"),
+         N_("Do nothing keeps asking whether to shut down.")),
+        ("button-volume-up-double", N_("Volume up: double press"),
+         N_("Waits a moment after one press to tell it from two.")),
+        ("button-volume-up-hold", N_("Volume up: press and hold"),
+         N_("Holding no longer repeats the key while this is set.")),
+        ("button-volume-down-double", N_("Volume down: double press"),
+         N_("Waits a moment after one press to tell it from two.")),
+        ("button-volume-down-hold", N_("Volume down: press and hold"),
+         N_("Holding no longer repeats the key while this is set.")),
+    )
+
+    def _system_settings_page(self):
+        if self.device.has("flashlight") and flashlight.available():
+            page = FlashlightPage()
+        else:
+            page = self._page()
+        buttons = Adw.PreferencesGroup(
+            title=_("Buttons"),
+            description=_("Actions for a double press or a press and hold. "
+                          "Do nothing leaves the button exactly as it is."),
+        )
+        for setting, title, subtitle in self.HARDWARE_BUTTONS:
+            buttons.add(self._action_row(setting, _(title), _(subtitle)))
+        page.add(buttons)
+        self.system_settings_page = page
+        return page
 
     @staticmethod
     def _page():

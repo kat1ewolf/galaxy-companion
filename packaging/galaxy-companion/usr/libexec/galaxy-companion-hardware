@@ -130,6 +130,8 @@ BUS_VIRTUAL = 0x06
 BTN_MOUSE_RANGE = (0x110, 0x11F)
 KEY_F24 = 194
 KEY_MAX = 767
+KEY_VOLUMEDOWN = 114
+KEY_VOLUMEUP = 115
 INPUT_EVENT = struct.Struct("llHHi")
 UI_SET_EVBIT = 0x40045564
 UI_SET_KEYBIT = 0x40045565
@@ -511,6 +513,202 @@ class ButtonGestures:
         self.long_timer = self.single_timer = None
 
 
+
+class HardwareButton:
+    """A hardware button's double press and press-and-hold (button-NAME-*).
+
+    The button's input device is taken over (grabbed) only while one of the
+    two has an action.  Its own presses then go on through the virtual
+    keyboard, so the desktop still sees them: a single press at once, or
+    after DOUBLE_MS when a double press is set; held past that without a hold
+    action, the key goes down for real and the desktop repeats it.  Other keys
+    on the same device are passed through unchanged.  With both at "Do
+    nothing" ("none") the device is left alone.  Not desktop-specific: it
+    reads and writes evdev.
+    """
+    HOLD_MS = 600
+    DOUBLE_MS = 300
+
+    def __init__(self, name, code, settings, execute, keyboard):
+        self.name = name
+        self.code = code
+        self.settings = settings
+        self.execute = execute
+        self.keyboard = keyboard      # callable: the VirtualKeyboard or None
+        self.fd = None
+        self.watch = None
+        self.pressed = False
+        self.second = False
+        self.hold_fired = False
+        self.down_sent = False
+        self.hold_timer = None
+        self.down_timer = None
+        self.single_timer = None
+
+    def mapping(self, gesture):
+        return f"button-{self.name}-{gesture}"
+
+    def has(self, gesture):
+        return self.settings.get_string(self.mapping(gesture)) != "none"
+
+    def ensure(self):
+        wanted = (self.has("double") or self.has("hold")) and self.keyboard() is not None
+        if wanted and self.fd is None:
+            self._open()
+        elif not wanted and self.fd is not None:
+            self.close()
+
+    def _find(self):
+        """The event device of a small key device (side buttons) with our key."""
+        try:
+            with open("/proc/bus/input/devices") as handle:
+                blocks = handle.read().split("\n\n")
+        except OSError:
+            return None
+        for block in blocks:
+            name = re.search(r'N: Name="([^"]*)"', block)
+            keys = re.search(r"B: KEY=([0-9a-f ]+)", block)
+            event = re.search(r"\b(event\d+)\b", block)
+            if not (name and keys and event) or "Galaxy Companion" in name.group(1):
+                continue
+            words = keys.group(1).split()
+            bits = 0
+            for word in words:
+                bits = (bits << 64) | int(word, 16)
+            if bits >> self.code & 1 and bin(bits).count("1") <= 8:
+                return "/dev/input/" + event.group(1)
+        return None
+
+    def _open(self):
+        path = self._find()
+        if path is None:
+            return
+        try:
+            self.fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            fcntl.ioctl(self.fd, EVIOCGRAB, 1)
+        except OSError as error:
+            print(f"Cannot take over {path} for the {self.name} button: {error}", flush=True)
+            if self.fd is not None:
+                os.close(self.fd)
+            self.fd = None
+            return
+        self.watch = GLib.io_add_watch(self.fd, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self._event)
+
+    def close(self):
+        for name in ("hold_timer", "down_timer", "single_timer"):
+            timer = getattr(self, name)
+            if timer is not None:
+                GLib.source_remove(timer)
+                setattr(self, name, None)
+        if self.down_sent:
+            self._key(0)
+        self.pressed = self.second = self.hold_fired = self.down_sent = False
+        if self.watch is not None:
+            GLib.source_remove(self.watch)
+            self.watch = None
+        if self.fd is not None:
+            try:
+                fcntl.ioctl(self.fd, EVIOCGRAB, 0)
+            except OSError:
+                pass
+            os.close(self.fd)
+            self.fd = None
+
+    def _key(self, value, code=None):
+        keyboard = self.keyboard()
+        if keyboard is not None:
+            keyboard.emit(EV_KEY, self.code if code is None else code, value)
+            keyboard.emit(EV_SYN, SYN_REPORT, 0)
+
+    def _tap(self):
+        self._key(1)
+        self._key(0)
+
+    def _event(self, _source, condition):
+        if condition & (GLib.IO_HUP | GLib.IO_ERR):
+            self.close()
+            return GLib.SOURCE_REMOVE
+        try:
+            data = os.read(self.fd, INPUT_EVENT.size * 32)
+        except BlockingIOError:
+            return GLib.SOURCE_CONTINUE
+        except OSError:
+            data = b""
+        if not data:
+            self.close()
+            return GLib.SOURCE_REMOVE
+        for offset in range(0, len(data) - INPUT_EVENT.size + 1, INPUT_EVENT.size):
+            _sec, _usec, event_type, code, value = INPUT_EVENT.unpack_from(data, offset)
+            if event_type != EV_KEY:
+                continue
+            if code != self.code:
+                self._key(value, code)          # another key: unchanged
+            elif value == 1:
+                self._press()
+            elif value == 0:
+                self._release()
+            # 2 is the kernel's autorepeat: holding is measured here instead.
+        return GLib.SOURCE_CONTINUE
+
+    def _press(self):
+        if self.pressed:
+            return
+        self.pressed = True
+        self.hold_fired = self.down_sent = False
+        self.second = self.single_timer is not None
+        if self.second:
+            GLib.source_remove(self.single_timer)
+            self.single_timer = None
+        if self.has("hold"):
+            self.hold_timer = GLib.timeout_add(self.HOLD_MS, self._hold)
+        elif not self.second:
+            self.down_timer = GLib.timeout_add(self.DOUBLE_MS, self._held)
+
+    def _release(self):
+        if not self.pressed:
+            return
+        self.pressed = False
+        for name in ("hold_timer", "down_timer"):
+            timer = getattr(self, name)
+            if timer is not None:
+                GLib.source_remove(timer)
+                setattr(self, name, None)
+        if self.hold_fired:
+            return
+        if self.down_sent:
+            self.down_sent = False
+            self._key(0)
+        elif self.second:
+            self.second = False
+            self.execute(self.mapping("double"))
+        elif self.has("double"):
+            self.single_timer = GLib.timeout_add(self.DOUBLE_MS, self._single)
+        else:
+            self._tap()
+
+    def _hold(self):
+        self.hold_timer = None
+        if self.pressed:
+            self.hold_fired = True
+            if self.second:             # the first press was a plain tap
+                self.second = False
+                self._tap()
+            self.execute(self.mapping("hold"))
+        return GLib.SOURCE_REMOVE
+
+    def _held(self):
+        self.down_timer = None
+        if self.pressed and not self.second:
+            self.down_sent = True
+            self._key(1)
+        return GLib.SOURCE_REMOVE
+
+    def _single(self):
+        self.single_timer = None
+        self._tap()
+        return GLib.SOURCE_REMOVE
+
+
 class HardwareService:
     def __init__(self):
         self.connection = None
@@ -598,6 +796,12 @@ class HardwareService:
         self.bixby_fd = None
         self.bixby_watch = None
         self.bixby = ButtonGestures("bixby", self.settings, self.execute_mapping)
+        keyboard = lambda: self.virtual_keyboard
+        self.hardware_buttons = [
+            HardwareButton("volume-up", KEY_VOLUMEUP, self.settings, self.execute_mapping, keyboard),
+            HardwareButton("volume-down", KEY_VOLUMEDOWN, self.settings, self.execute_mapping, keyboard),
+        ]
+        self.power_buttons_published = None
         try:
             self.notification_bus = dbus.SessionBus()
             for rule in self.notification_matches:
@@ -1495,6 +1699,25 @@ class HardwareService:
                 return "/dev/input/" + Path(path).name
         return None
 
+    def _publish_power_button(self):
+        """Which power-button gestures have an action, for the root daemon
+        that owns the power key (ubuntu-gts9u-powerkey); it runs them through
+        TriggerMapping.  A file in the user's runtime directory, root reads it.
+        """
+        state = {gesture: self.settings.get_string(f"button-power-{gesture}") != "none"
+                 for gesture in ("double", "hold")}
+        if state == self.power_buttons_published:
+            return
+        directory = Path(GLib.get_user_runtime_dir()) / "galaxy-companion"
+        try:
+            directory.mkdir(exist_ok=True)
+            temporary = directory / "power-button.json.new"
+            temporary.write_text(json.dumps(state))
+            temporary.replace(directory / "power-button.json")
+            self.power_buttons_published = state
+        except OSError as error:
+            print(f"Cannot publish the power button actions: {error}", flush=True)
+
     def _ensure_bixby_reader(self):
         """Read the Bixby key's device without grabbing it: it usually shares
         gpio-keys with power and volume, which must keep working."""
@@ -1674,9 +1897,11 @@ class HardwareService:
         # Integrations hear about every S Pen gesture, whatever it is mapped to.
         if mapping.startswith("gesture-") and getattr(self, "api", None) is not None:
             self.api.pen_button(mapping[len("gesture-"):])
-        if mapping not in MAPPINGS and not mapping.startswith(("gesture-", "bixby-")):
+        if mapping not in MAPPINGS and not mapping.startswith(("gesture-", "bixby-", "button-")):
             return False
         action = self.settings.get_string(mapping)
+        if mapping.startswith("button-") and action == "none":
+            return False    # "Do nothing": the button keeps its own behaviour
         if action == "nothing":
             # The opposite of "none": the key was intercepted on purpose, and
             # doing nothing with it is the point.  Reporting success is what
@@ -1746,6 +1971,9 @@ class HardwareService:
         self._reconcile_keyboard_keys()
         self._ensure_pen_reader()
         self._ensure_bixby_reader()
+        for button in self.hardware_buttons:
+            button.ensure()
+        self._publish_power_button()
         self._refresh_spen_ble(objects)
         if self.spen_battery is not None:
             self.spen_battery.update(self.ble_device_path if self.ble_connected else None,
@@ -1887,6 +2115,8 @@ class HardwareService:
         self._close_pen_reader()
         if getattr(self, "bixby_fd", None) is not None:
             self._close_bixby_reader()
+        for button in getattr(self, "hardware_buttons", ()):
+            button.close()
         for timer in (self.pen_long_timer, self.pen_single_timer):
             if timer is not None:
                 GLib.source_remove(timer)
