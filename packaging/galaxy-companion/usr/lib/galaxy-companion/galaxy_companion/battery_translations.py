@@ -109,4 +109,16 @@ TRANSLATIONS = {
         "Tablet durch doppeltes Tippen auf den Bildschirm aktivieren. Der Touchscreen bleibt im Ruhezustand in einem Energiesparmodus an, was etwas Akku verbraucht.",
         "Riattiva il tablet con un doppio tocco sullo schermo. Il touchscreen resta acceso in modalità a basso consumo durante la sospensione, consumando un po' di batteria.",
         "Ative o tablet tocando duas vezes no ecrã. O ecrã tátil fica ligado num modo de baixo consumo durante a suspensão, o que gasta alguma bateria."),
+    "Stay connected to Wi-Fi while asleep": (
+        "Mantener la conexión Wi-Fi en suspensión",
+        "Rester connecté au Wi-Fi pendant la veille",
+        "WLAN im Ruhezustand verbunden lassen",
+        "Resta connesso al Wi-Fi durante la sospensione",
+        "Manter a ligação Wi-Fi em suspensão"),
+    "Wi-Fi stays connected in sleep, so the tablet is back online at once when it wakes and can be woken over the network (Wake-on-LAN). Uses some battery. Starts working after the next sleep.": (
+        "El Wi-Fi sigue conectado durante la suspensión, así que la tableta vuelve a estar en línea en cuanto se activa y se puede activar por la red (Wake-on-LAN). Gasta algo de batería. Empieza a funcionar después de la próxima suspensión.",
+        "Le Wi-Fi reste connecté pendant la veille : la tablette est de nouveau en ligne dès son réveil et peut être réveillée par le réseau (Wake-on-LAN). Utilise un peu de batterie. Fonctionne à partir de la prochaine veille.",
+        "Das WLAN bleibt im Ruhezustand verbunden, sodass das Tablet nach dem Aufwachen sofort online ist und über das Netzwerk geweckt werden kann (Wake-on-LAN). Verbraucht etwas Akku. Wirkt ab dem nächsten Ruhezustand.",
+        "Il Wi-Fi resta connesso durante la sospensione, così il tablet torna subito online al risveglio e può essere riattivato dalla rete (Wake-on-LAN). Consuma un po' di batteria. Funziona dalla prossima sospensione.",
+        "O Wi-Fi mantém-se ligado durante a suspensão, por isso o tablet fica logo online ao acordar e pode ser acordado pela rede (Wake-on-LAN). Gasta alguma bateria. Começa a funcionar depois da próxima suspensão."),
 }

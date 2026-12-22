@@ -25,6 +25,7 @@
     "charge-limit",
     "fast-charge",
     "double-tap-wake",
+    "wifi-sleep",
     "sensors",
     "adb",
     "sleep-mode"

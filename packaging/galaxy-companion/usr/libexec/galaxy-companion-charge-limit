@@ -6,6 +6,7 @@
     galaxy-companion-charge-limit set on|off N      from the app, through pkexec
     galaxy-companion-charge-limit fast-charge on|off  likewise
     galaxy-companion-charge-limit double-tap on|off   likewise
+    galaxy-companion-charge-limit wifi-sleep on|off   likewise
 """
 import signal
 import subprocess
@@ -15,7 +16,7 @@ import time
 
 # Installed: /usr/libexec next to /usr/lib/galaxy-companion; same from a checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
-from galaxy_companion import charge_limit, double_tap, fast_charge  # noqa: E402
+from galaxy_companion import charge_limit, double_tap, fast_charge, wifi_sleep  # noqa: E402
 
 POLL_SECONDS = 60
 
@@ -113,6 +114,21 @@ def set_double_tap(argv):
     return 0
 
 
+def set_wifi_sleep(argv):
+    if len(argv) != 1 or argv[0] not in ("on", "off"):
+        print("usage: galaxy-companion-charge-limit wifi-sleep on|off", file=sys.stderr)
+        return 1
+    if not wifi_sleep.available():
+        print("this device cannot keep Wi-Fi connected in sleep", file=sys.stderr)
+        return 1
+    try:
+        wifi_sleep.set_enabled(argv[0] == "on")
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Wi-Fi in sleep: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv):
     if argv[1:2] == ["daemon"]:
         return daemon()
@@ -122,6 +138,8 @@ def main(argv):
         return set_fast_charge(argv[2:])
     if argv[1:2] == ["double-tap"]:
         return set_double_tap(argv[2:])
+    if argv[1:2] == ["wifi-sleep"]:
+        return set_wifi_sleep(argv[2:])
     print(__doc__, file=sys.stderr)
     return 1
 

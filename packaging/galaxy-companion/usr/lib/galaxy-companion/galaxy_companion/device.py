@@ -55,6 +55,7 @@ FEATURES = (
     "battery",         # battery page: live level, charger and fuel gauge readings
     "fast-charge",     # switch between normal and fast (direct) charging
     "double-tap-wake", # wake the device with a double tap on the screen
+    "wifi-sleep",      # keep Wi-Fi connected in sleep (the port's gts9p-wifi-sleep)
     "sensors",         # compass, accelerometer, magnetometer and light (SSC, ssccli)
     "adb",             # Developer settings: USB and wireless debugging (gts9u-adbd)
     "sleep-mode",      # Developer settings: allow deep sleep instead of light sleep

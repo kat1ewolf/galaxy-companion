@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Battery: the live level and readings, the charge limit and fast charging.
+"""Battery: the live level and readings, the charge limit, fast charging and
+what stays on in sleep (double tap to wake, Wi-Fi).
 
 Shown when the profile lists `battery`.  The readings come from
 battery_info every two seconds while the page is on screen, and the time
@@ -11,6 +12,7 @@ from . import battery_info
 from . import charge_limit
 from . import double_tap
 from . import fast_charge
+from . import wifi_sleep
 from .hardware import ApiInterface
 from .i18n import _
 from .other_page import CHARGE_HELPER, ChargeLimitGroup
@@ -64,7 +66,7 @@ class BatteryPage(Adw.PreferencesPage):
             self.add(self.limit_group)
         else:
             self.limit_group = None
-        if double_tap.available():
+        if double_tap.available() or wifi_sleep.available():
             self.add(self._sleep_group())
         self.add(self._details_group())
 
@@ -119,6 +121,13 @@ class BatteryPage(Adw.PreferencesPage):
 
     def _sleep_group(self):
         group = Adw.PreferencesGroup(title=_("Sleep"))
+        if double_tap.available():
+            group.add(self._double_tap_row())
+        if wifi_sleep.available():
+            group.add(self._wifi_sleep_row())
+        return group
+
+    def _double_tap_row(self):
         self.double_tap_row = Adw.SwitchRow(
             title=_("Double tap to wake"),
             subtitle=_("Wake the tablet with a double tap on the screen. The touchscreen "
@@ -127,8 +136,42 @@ class BatteryPage(Adw.PreferencesPage):
         self.double_tap_row.add_prefix(Gtk.Image(icon_name="input-touchscreen-symbolic"))
         self._double_tap_applying = False
         self.double_tap_row.connect("notify::active", self._double_tap_changed)
-        group.add(self.double_tap_row)
-        return group
+        return self.double_tap_row
+
+    def _wifi_sleep_row(self):
+        self.wifi_sleep_row = Adw.SwitchRow(
+            title=_("Stay connected to Wi-Fi while asleep"),
+            subtitle=_("Wi-Fi stays connected in sleep, so the tablet is back online at "
+                       "once when it wakes and can be woken over the network (Wake-on-LAN). "
+                       "Uses some battery. Starts working after the next sleep."),
+            active=wifi_sleep.enabled())
+        self.wifi_sleep_row.add_prefix(Gtk.Image(icon_name="network-wireless-symbolic"))
+        self._wifi_sleep_applying = False
+        self.wifi_sleep_row.connect("notify::active", self._wifi_sleep_changed)
+        return self.wifi_sleep_row
+
+    def _wifi_sleep_changed(self, row, _param):
+        if self._wifi_sleep_applying:
+            return
+        try:
+            process = Gio.Subprocess.new(
+                ["pkexec", CHARGE_HELPER, "wifi-sleep", "on" if row.get_active() else "off"],
+                Gio.SubprocessFlags.STDERR_SILENCE)
+        except GLib.Error:
+            self._wifi_sleep_restore()
+            return
+        process.wait_check_async(None, self._wifi_sleep_applied)
+
+    def _wifi_sleep_applied(self, process, result):
+        try:
+            process.wait_check_finish(result)
+        except GLib.Error:
+            self._wifi_sleep_restore()
+
+    def _wifi_sleep_restore(self):
+        self._wifi_sleep_applying = True
+        self.wifi_sleep_row.set_active(wifi_sleep.enabled())
+        self._wifi_sleep_applying = False
 
     def _double_tap_changed(self, row, _param):
         if self._double_tap_applying:
