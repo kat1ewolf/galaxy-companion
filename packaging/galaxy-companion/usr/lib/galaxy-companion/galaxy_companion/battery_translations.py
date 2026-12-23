@@ -129,22 +129,22 @@ TRANSLATIONS = {
         "Bildwiederholrate im Leerlauf senken",
         "Ridurre la frequenza di aggiornamento a riposo",
         "Baixar a taxa de atualização em repouso"),
-    "Drops to the lowest rate a few seconds after the last touch, and back at once, as on Android. Not while a video plays.": (
-        "Baja a la frecuencia más baja unos segundos después del último toque y vuelve al instante, como en Android. No mientras se reproduce un vídeo.",
-        "Passe à la fréquence la plus basse quelques secondes après le dernier contact et revient aussitôt, comme sur Android. Pas pendant la lecture d'une vidéo.",
-        "Wechselt einige Sekunden nach der letzten Berührung auf die niedrigste Rate und sofort wieder zurück, wie bei Android. Nicht während ein Video läuft.",
-        "Scende alla frequenza più bassa pochi secondi dopo l'ultimo tocco e torna subito, come su Android. Non durante la riproduzione di un video.",
-        "Desce para a taxa mais baixa alguns segundos após o último toque e volta de imediato, como no Android. Não durante a reprodução de um vídeo."),
+    "Drops to 30 Hz a few seconds after the last touch, and back at once, as on Android. Not while a video plays.": (
+        "Baja a 30 Hz unos segundos después del último toque y vuelve al instante, como en Android. No mientras se reproduce un vídeo.",
+        "Passe à 30 Hz quelques secondes après le dernier contact et revient aussitôt, comme sur Android. Pas pendant la lecture d'une vidéo.",
+        "Wechselt einige Sekunden nach der letzten Berührung auf 30 Hz und sofort wieder zurück, wie bei Android. Nicht während ein Video läuft.",
+        "Scende a 30 Hz pochi secondi dopo l'ultimo tocco e torna subito, come su Android. Non durante la riproduzione di un video.",
+        "Desce para 30 Hz alguns segundos após o último toque e volta de imediato, como no Android. Não durante a reprodução de um vídeo."),
     "Needs a kernel that changes the refresh rate without a mode-set.": (
         "Necesita un kernel que cambie la frecuencia de actualización sin reconfigurar la pantalla.",
         "Nécessite un noyau qui change la fréquence d'actualisation sans reconfigurer l'écran.",
         "Benötigt einen Kernel, der die Bildwiederholrate ohne Neukonfiguration des Bildschirms ändert.",
         "Richiede un kernel che cambi la frequenza di aggiornamento senza riconfigurare lo schermo.",
         "Requer um kernel que altere a taxa de atualização sem reconfigurar o ecrã."),
-    "Off while the refresh rate in GNOME Settings is already the lowest.": (
-        "Desactivado mientras la frecuencia en la configuración de GNOME ya es la más baja.",
-        "Désactivé tant que la fréquence dans les paramètres de GNOME est déjà la plus basse.",
-        "Aus, solange die Rate in den GNOME-Einstellungen bereits die niedrigste ist.",
-        "Disattivato finché la frequenza nelle impostazioni di GNOME è già la più bassa.",
-        "Desligado enquanto a taxa nas definições do GNOME já é a mais baixa."),
+    "Off while the refresh rate in GNOME Settings is 30 Hz or lower.": (
+        "Desactivado mientras la frecuencia en la configuración de GNOME sea de 30 Hz o menos.",
+        "Désactivé tant que la fréquence dans les paramètres de GNOME est de 30 Hz ou moins.",
+        "Aus, solange die Rate in den GNOME-Einstellungen 30 Hz oder weniger beträgt.",
+        "Disattivato finché la frequenza nelle impostazioni di GNOME è di 30 Hz o meno.",
+        "Desligado enquanto a taxa nas definições do GNOME for de 30 Hz ou menos."),
 }

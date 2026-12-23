@@ -1204,7 +1204,7 @@ class CompanionWindow(Adw.ApplicationWindow):
 
     def _display_group(self):
         group = Adw.PreferencesGroup(title=_("Display"))
-        default_subtitle = _("Drops to the lowest rate a few seconds after the last touch, "
+        default_subtitle = _("Drops to 30 Hz a few seconds after the last touch, "
                              "and back at once, as on Android. Not while a video plays.")
         row = Adw.SwitchRow(title=_("Lower the refresh rate when idle"), subtitle=default_subtitle)
         row.add_prefix(Gtk.Image(icon_name="video-display-symbolic"))
@@ -1230,7 +1230,7 @@ class CompanionWindow(Adw.ApplicationWindow):
             # Already the lowest rate in GNOME Settings: nothing to lower.
             row.set_sensitive(not lowest)
             row.set_subtitle(_("Off while the refresh rate in GNOME Settings is "
-                               "already the lowest.") if lowest else default_subtitle)
+                               "30 Hz or lower.") if lowest else default_subtitle)
 
         sync()
         try:

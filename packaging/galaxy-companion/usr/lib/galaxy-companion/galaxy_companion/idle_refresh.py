@@ -2,12 +2,15 @@
 """Lower the built-in panel's refresh rate while the screen is idle (GNOME).
 
 On a panel that changes its own refresh rate (the S9+'s, with the port's
-msm.seamless_refresh), the display can drop to its lowest rate a few seconds
-after the last input and come back at once, without the black frame of a
-mode-set -- what Android does.  The switch is Mutter's own temporary monitor
+msm.seamless_refresh), the display can drop to IDLE_HZ a few seconds after
+the last input and come back at once, without the black frame of a mode-set
+-- what Android does.  30 Hz, not the lowest rate: on the S9+ 60 and 30 Hz
+use the panel's real 60 Hz drive (about 600 mW less than 120 Hz on a static
+screen), while 24 and 10 Hz only repeat frames at the 120 Hz drive and save
+nothing.  The switch is Mutter's own temporary monitor
 configuration: GNOME Settings' choice (monitors.xml) is never touched, and is
 put back on the next input.  Nothing happens when the chosen rate is already
-the lowest, while an application inhibits idle (video), or with the display
+IDLE_HZ or lower, while an application inhibits idle (video), or with the display
 off.  Off unless the person turns it on.
 """
 from pathlib import Path
@@ -15,6 +18,7 @@ from pathlib import Path
 SETTING = "idle-refresh-enabled"
 SEAMLESS = Path("/sys/module/msm/parameters/seamless_refresh")
 IDLE_MS = 5000
+IDLE_HZ = 30.0
 
 
 def kernel_ready(path=SEAMLESS):
@@ -40,22 +44,26 @@ def current_mode(modes):
     return None
 
 
-def lowest_mode(modes, like):
-    """The lowest-refresh mode with the same size as `like`."""
+def idle_mode(modes, like):
+    """The mode to idle in, same size as `like`: IDLE_HZ, else the lowest."""
     same = [m for m in modes if (m[1], m[2]) == (like[1], like[2])]
-    return min(same, key=lambda m: m[3]) if same else None
+    if not same:
+        return None
+    at = [m for m in same if abs(m[3] - IDLE_HZ) < 0.5]
+    return at[0] if at else min(same, key=lambda m: m[3])
 
 
 def plan(modes):
-    """(current, lowest) mode ids when lowering would change anything, else None.
+    """(current, idle) mode ids when lowering would change anything, else None.
 
-    None also when the chosen rate is already the lowest: the feature then has
-    nothing to do (GNOME Settings shows that rate, and it stays).
+    None also when the chosen rate is already the idle rate or lower: the
+    feature then has nothing to do (GNOME Settings shows that rate, and it
+    stays).
     """
     cur = current_mode(modes)
     if cur is None:
         return None
-    low = lowest_mode(modes, cur)
+    low = idle_mode(modes, cur)
     if low is None or low[3] >= cur[3] - 0.5:
         return None
     return cur[0], low[0]

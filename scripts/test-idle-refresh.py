@@ -23,12 +23,16 @@ RATES = [120.0, 60.0, 30.0, 24.0, 10.0]
 
 conn, modes = idle_refresh.builtin(monitors(RATES, 120.0))
 assert conn == "DSI-1"
-assert idle_refresh.plan(modes) == ("2800x1752@120.0", "2800x1752@10.0")
+assert idle_refresh.plan(modes) == ("2800x1752@120.0", "2800x1752@30.0")
 _c, modes = idle_refresh.builtin(monitors(RATES, 60.0))
-assert idle_refresh.plan(modes) == ("2800x1752@60.0", "2800x1752@10.0")
-# Already the lowest rate: nothing to do.
-_c, modes = idle_refresh.builtin(monitors(RATES, 10.0))
-assert idle_refresh.plan(modes) is None
+assert idle_refresh.plan(modes) == ("2800x1752@60.0", "2800x1752@30.0")
+# Already at the idle rate or lower: nothing to do.
+for rate in (30.0, 24.0, 10.0):
+    _c, modes = idle_refresh.builtin(monitors(RATES, rate))
+    assert idle_refresh.plan(modes) is None, rate
+# Without a 30 Hz mode: the lowest.
+_c, modes = idle_refresh.builtin(monitors([120.0, 60.0, 48.0], 120.0))
+assert idle_refresh.plan(modes) == ("2800x1752@120.0", "2800x1752@48.0")
 # Lowest of the same size only.
 modes = [mode("a", 2800, 1752, 120.0, True), mode("b", 1920, 1200, 30.0)]
 assert idle_refresh.plan(modes) is None
