@@ -2110,7 +2110,50 @@ class HardwareService:
         self.api = Api(lambda: self.state, lambda: self.haptics)
         self.api.register(connection, OBJECT_PATH)
         self.sample()
-        GLib.timeout_add_seconds(1, self.sample)
+        # Once a second while the display is on; with it off (Mutter's
+        # PowerSaveMode) every SCREEN_OFF_SECONDS, so the poll does not keep
+        # the CPUs out of deep idle.  Back to 1 s at once when it comes on.
+        self.sample_id = 0
+        self.display_on = True
+        self.display_watch = connection.signal_subscribe(
+            "org.gnome.Mutter.DisplayConfig", "org.freedesktop.DBus.Properties",
+            "PropertiesChanged", "/org/gnome/Mutter/DisplayConfig", None,
+            Gio.DBusSignalFlags.NONE, self._display_changed)
+        connection.call(
+            "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
+            "org.freedesktop.DBus.Properties", "Get",
+            GLib.Variant("(ss)", ("org.gnome.Mutter.DisplayConfig", "PowerSaveMode")),
+            GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 2000, None,
+            self._display_read)
+        self._schedule_sample()
+
+    SCREEN_OFF_SECONDS = 15
+
+    def _schedule_sample(self):
+        if self.sample_id:
+            GLib.source_remove(self.sample_id)
+        self.sample_id = GLib.timeout_add_seconds(
+            1 if self.display_on else self.SCREEN_OFF_SECONDS, self.sample)
+
+    def _set_display_on(self, on):
+        if on == self.display_on:
+            return
+        self.display_on = on
+        if on:
+            self.sample()
+        self._schedule_sample()
+
+    def _display_read(self, connection, result):
+        try:
+            mode = connection.call_finish(result).unpack()[0]
+        except GLib.Error:
+            return  # no Mutter: stay at 1 s
+        self._set_display_on(mode <= 0)
+
+    def _display_changed(self, _connection, _sender, _path, _interface, _signal, params):
+        _iface, changed, _invalidated = params.unpack()
+        if "PowerSaveMode" in changed:
+            self._set_display_on(changed["PowerSaveMode"] <= 0)
 
     def close(self):
         if getattr(self, "api", None) is not None:
