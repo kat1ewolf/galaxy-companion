@@ -56,7 +56,7 @@ class IdleRefresh:
             self.idle_watch = self._call(IDLE, "AddIdleWatch",
                                          GLib.Variant("(t)", (idle_refresh.IDLE_MS,)),
                                          "(u)").unpack()[0]
-            log(f"on: lowest rate after {idle_refresh.IDLE_MS} ms idle")
+            log(f"on: {idle_refresh.IDLE_HZ:g} Hz after {idle_refresh.IDLE_MS} ms idle")
         elif not self._enabled() and self.idle_watch is not None:
             self._remove_watch("idle_watch")
             self._restore("turned off")
