@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Motion and environment sensors behind the Qualcomm Sensor Core (SSC).
 
-The accelerometer, magnetometer and compass are read through libssc's
+The accelerometer, gyroscope, magnetometer and compass are read through libssc's
 `ssccli`, one process per sensor, only while the Sensors page is on screen.
 ssccli prints one line per measurement and works as a normal user.  The
 ambient light level comes from iio-sensor-proxy (net.hadess.SensorProxy),
@@ -28,6 +28,9 @@ PATTERNS = {
         rf"Accelerometer sensor measurement: X={_FLOAT} Y={_FLOAT} Z={_FLOAT}"),
     "magnetometer": re.compile(
         rf"Magnetometer sensor measurement: X={_FLOAT} Y={_FLOAT} Z={_FLOAT}"),
+    # ssccli labels these "m/s"; the SSC reports angular velocity in rad/s.
+    "gyroscope": re.compile(
+        rf"Gyroscope sensor measurement: X={_FLOAT} Y={_FLOAT} Z={_FLOAT}"),
     "compass": re.compile(rf"Compass sensor measurement: {_FLOAT}"),
     "light": re.compile(rf"Light sensor measurement: {_FLOAT}"),
 }
@@ -90,6 +93,11 @@ class Smoother:
 
 def magnitude(values):
     return math.sqrt(sum(v * v for v in values))
+
+
+def degrees_per_second(values):
+    """Gyroscope readings (rad/s) in degrees per second."""
+    return tuple(math.degrees(v) for v in values)
 
 
 def normalise_heading(degrees):

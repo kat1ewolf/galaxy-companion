@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Sensors: compass, accelerometer, magnetometer and ambient light.
+"""Sensors: compass, accelerometer, gyroscope, magnetometer and ambient light.
 
 Shown when the profile lists `sensors` and ssccli is installed.  The sensor
 streams run only while the page is on screen; the labels refresh five times
@@ -120,12 +120,13 @@ class SensorsPage(Adw.PreferencesPage):
         self.latest = {}
         self.smoothers = {"compass": sensors.Smoother(circular=True),
                           "accelerometer": sensors.Smoother(),
+                          "gyroscope": sensors.Smoother(),
                           "magnetometer": sensors.Smoother()}
         self.timers = []
         self.light = sensors.LightLevel()
         self.streams = [
             sensors.SensorStream(name, lambda values, name=name: self._store(name, values))
-            for name in ("compass", "accelerometer", "magnetometer")
+            for name in ("compass", "accelerometer", "gyroscope", "magnetometer")
         ]
 
         self.add(self._compass_group())
@@ -165,6 +166,8 @@ class SensorsPage(Adw.PreferencesPage):
         self.accel_label = self._row(group, _("Accelerometer"), _("X, Y, Z in m/s²"))
         self.gravity_label = self._row(group, _("Total acceleration"))
         self.orientation_label = self._row(group, _("Screen orientation"))
+        self.gyro_label = self._row(group, _("Gyroscope"), _("X, Y, Z in °/s"))
+        self.rotation_label = self._row(group, _("Rotation speed"))
         self.mag_label = self._row(group, _("Magnetometer"), _("X, Y, Z in µT"))
         self.field_label = self._row(group, _("Field strength"))
         return group
@@ -221,6 +224,15 @@ class SensorsPage(Adw.PreferencesPage):
         else:
             self.accel_label.set_label(waiting)
             self.gravity_label.set_label("—")
+
+        gyro = self.latest.get("gyroscope")
+        if gyro is not None:
+            gyro = sensors.degrees_per_second(gyro)
+            self.gyro_label.set_label("  ".join(f"{v:+.1f}" for v in gyro))
+            self.rotation_label.set_label(f"{sensors.magnitude(gyro):.1f} °/s")
+        else:
+            self.gyro_label.set_label(waiting)
+            self.rotation_label.set_label("—")
 
         mag = self.latest.get("magnetometer")
         if mag is not None:
