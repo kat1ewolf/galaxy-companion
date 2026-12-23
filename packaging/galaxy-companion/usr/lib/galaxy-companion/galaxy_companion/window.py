@@ -17,6 +17,7 @@ from .sensors_page import SensorsPage
 from . import flashlight
 from . import usb_data
 from . import gnome
+from . import idle_refresh
 from .flashlight_page import FlashlightPage
 from . import adb
 from . import sleep_mode
@@ -1195,9 +1196,51 @@ class CompanionWindow(Adw.ApplicationWindow):
             tiles.add(row)
         if shown:
             groups.append(tiles)
+        if self.device.has("panel-refresh"):
+            groups.append(self._display_group())
         if self.device.has("haptics"):
             groups.append(self._keyboard_haptics_group())
         return groups
+
+    def _display_group(self):
+        group = Adw.PreferencesGroup(title=_("Display"))
+        default_subtitle = _("Drops to the lowest rate a few seconds after the last touch, "
+                             "and back at once, as on Android. Not while a video plays.")
+        row = Adw.SwitchRow(title=_("Lower the refresh rate when idle"), subtitle=default_subtitle)
+        row.add_prefix(Gtk.Image(icon_name="video-display-symbolic"))
+        self.settings.bind(idle_refresh.SETTING, row, "active", Gio.SettingsBindFlags.DEFAULT)
+        group.add(row)
+
+        def sync(*_args):
+            if not idle_refresh.kernel_ready():
+                row.set_sensitive(False)
+                row.set_subtitle(_("Needs a kernel that changes the refresh rate "
+                                   "without a mode-set."))
+                return
+            try:
+                state = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync(
+                    "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
+                    "org.gnome.Mutter.DisplayConfig", "GetCurrentState", None,
+                    GLib.VariantType("(ua((ssss)a(siiddada{sv})a{sv})a(iiduba(ssss)a{sv})a{sv})"),
+                    Gio.DBusCallFlags.NONE, -1, None).unpack()
+                _connector, modes = idle_refresh.builtin(state[1])
+                lowest = idle_refresh.plan(modes) is None
+            except GLib.Error:
+                lowest = False
+            # Already the lowest rate in GNOME Settings: nothing to lower.
+            row.set_sensitive(not lowest)
+            row.set_subtitle(_("Off while the refresh rate in GNOME Settings is "
+                               "already the lowest.") if lowest else default_subtitle)
+
+        sync()
+        try:
+            Gio.bus_get_sync(Gio.BusType.SESSION).signal_subscribe(
+                "org.gnome.Mutter.DisplayConfig", "org.gnome.Mutter.DisplayConfig",
+                "MonitorsChanged", "/org/gnome/Mutter/DisplayConfig", None,
+                Gio.DBusSignalFlags.NONE, lambda *_a: GLib.idle_add(sync))
+        except GLib.Error:
+            pass
+        return group
 
     def _gnome_page(self, groups):
         page = self._page()

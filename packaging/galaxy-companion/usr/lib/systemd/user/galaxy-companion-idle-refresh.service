@@ -1,0 +1,9 @@
+[Unit]
+Description=Galaxy Companion: lower the refresh rate while the screen is idle
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/galaxy-companion-idle-refresh
+Restart=on-failure
+RestartSec=5

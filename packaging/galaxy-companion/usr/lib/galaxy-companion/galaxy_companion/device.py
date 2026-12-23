@@ -59,6 +59,7 @@ FEATURES = (
     "sensors",         # compass, accelerometer, magnetometer and light (SSC, ssccli)
     "adb",             # Developer settings: USB and wireless debugging (gts9u-adbd)
     "sleep-mode",      # Developer settings: allow deep sleep instead of light sleep
+    "panel-refresh",   # GNOME: lower the panel's refresh rate while idle, no mode-set
 )
 
 # Input device names that are a vibration motor driven through FF_RUMBLE.

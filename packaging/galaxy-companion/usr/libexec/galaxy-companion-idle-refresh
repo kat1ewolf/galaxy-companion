@@ -1,0 +1,163 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Galaxy Companion: lower the panel's refresh rate while the screen is idle.
+
+See galaxy_companion/idle_refresh.py.  Runs in the graphical session.
+"""
+import sys
+
+from gi.repository import Gio, GLib
+
+sys.path.insert(0, "/usr/lib/galaxy-companion")
+from galaxy_companion import device as device_profile  # noqa: E402
+from galaxy_companion import idle_refresh  # noqa: E402
+
+DISPLAY = ("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
+           "org.gnome.Mutter.DisplayConfig")
+IDLE = ("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
+        "org.gnome.Mutter.IdleMonitor")
+SESSION = ("org.gnome.SessionManager", "/org/gnome/SessionManager",
+           "org.gnome.SessionManager")
+TEMPORARY = 1
+INHIBIT_IDLE = 8
+
+
+def log(message):
+    print(f"galaxy-companion-idle-refresh: {message}", flush=True)
+
+
+class IdleRefresh:
+    def __init__(self):
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.settings = Gio.Settings.new("io.github.agcarbajo.GalaxyCompanion")
+        self.idle_watch = None
+        self.active_watch = None
+        # (connector, the person's mode id, our low mode id) while lowered
+        self.lowered = None
+        self.bus.signal_subscribe(IDLE[0], IDLE[2], "WatchFired", IDLE[1], None,
+                                  Gio.DBusSignalFlags.NONE, self._watch_fired)
+        self.bus.signal_subscribe(DISPLAY[0], DISPLAY[2], "MonitorsChanged", DISPLAY[1],
+                                  None, Gio.DBusSignalFlags.NONE, self._monitors_changed)
+        self.bus.signal_subscribe(SESSION[0], SESSION[2], "InhibitorAdded", SESSION[1],
+                                  None, Gio.DBusSignalFlags.NONE, self._inhibited)
+        self.settings.connect(f"changed::{idle_refresh.SETTING}", lambda *_a: self._sync())
+        self._sync()
+
+    def _call(self, dest, method, args=None, reply=None):
+        return self.bus.call_sync(dest[0], dest[1], dest[2], method, args,
+                                  GLib.VariantType(reply) if reply else None,
+                                  Gio.DBusCallFlags.NONE, -1, None)
+
+    def _enabled(self):
+        return self.settings.get_boolean(idle_refresh.SETTING) and idle_refresh.kernel_ready()
+
+    def _sync(self):
+        if self._enabled() and self.idle_watch is None:
+            self.idle_watch = self._call(IDLE, "AddIdleWatch",
+                                         GLib.Variant("(t)", (idle_refresh.IDLE_MS,)),
+                                         "(u)").unpack()[0]
+            log(f"on: lowest rate after {idle_refresh.IDLE_MS} ms idle")
+        elif not self._enabled() and self.idle_watch is not None:
+            self._remove_watch("idle_watch")
+            self._restore("turned off")
+            log("off")
+
+    def _remove_watch(self, name):
+        watch = getattr(self, name)
+        if watch is not None:
+            try:
+                self._call(IDLE, "RemoveWatch", GLib.Variant("(u)", (watch,)))
+            except GLib.Error:
+                pass
+            setattr(self, name, None)
+
+    def _state(self):
+        return self._call(DISPLAY, "GetCurrentState", None,
+                          "(ua((ssss)a(siiddada{sv})a{sv})a(iiduba(ssss)a{sv})a{sv})").unpack()
+
+    def _apply(self, mode_id):
+        serial, monitors, logical, _props = self._state()
+        connector, _modes = idle_refresh.builtin(monitors)
+        config = idle_refresh.config_with(logical, connector, mode_id, monitors)
+        self._call(DISPLAY, "ApplyMonitorsConfig",
+                   GLib.Variant("(uua(iiduba(ssa{sv}))a{sv})", (serial, TEMPORARY, config, {})))
+
+    def _display_on(self):
+        try:
+            mode = self._call(("org.gnome.Mutter.DisplayConfig", DISPLAY[1],
+                               "org.freedesktop.DBus.Properties"), "Get",
+                              GLib.Variant("(ss)", (DISPLAY[2], "PowerSaveMode")), "(v)")
+            return mode.unpack()[0] <= 0
+        except GLib.Error:
+            return True
+
+    def _idle_inhibited(self):
+        try:
+            return self._call(SESSION, "IsInhibited", GLib.Variant("(u)", (INHIBIT_IDLE,)),
+                              "(b)").unpack()[0]
+        except GLib.Error:
+            return False
+
+    def _lower(self):
+        if self.lowered or not self._enabled() or not self._display_on() or self._idle_inhibited():
+            return
+        _serial, monitors, _logical, _props = self._state()
+        connector, modes = idle_refresh.builtin(monitors)
+        plan = idle_refresh.plan(modes) if connector else None
+        if plan is None:
+            return      # already at the lowest rate the person chose
+        chosen, low = plan
+        try:
+            self._apply(low)
+        except GLib.Error as error:
+            log(f"cannot lower the refresh rate: {error.message}")
+            return
+        self.lowered = (connector, chosen, low)
+        self.active_watch = self._call(IDLE, "AddUserActiveWatch", None, "(u)").unpack()[0]
+
+    def _restore(self, why):
+        if not self.lowered:
+            return
+        _connector, chosen, _low = self.lowered
+        self.lowered = None
+        self._remove_watch("active_watch")
+        try:
+            self._apply(chosen)
+        except GLib.Error as error:
+            log(f"cannot restore the refresh rate ({why}): {error.message}")
+
+    def _watch_fired(self, _conn, _sender, _path, _iface, _signal, params):
+        watch = params.unpack()[0]
+        if watch == self.idle_watch:
+            self._lower()
+        elif watch == self.active_watch:
+            self.active_watch = None    # user-active watches fire once
+            self._restore("input")
+
+    def _monitors_changed(self, *_args):
+        if not self.lowered:
+            return
+        _serial, monitors, _logical, _props = self._state()
+        _connector, modes = idle_refresh.builtin(monitors)
+        cur = idle_refresh.current_mode(modes)
+        if cur is None or cur[0] != self.lowered[2]:
+            # the person (or a hotplug) changed it: theirs now
+            self.lowered = None
+            self._remove_watch("active_watch")
+
+    def _inhibited(self, *_args):
+        if self.lowered and self._idle_inhibited():
+            self._restore("idle inhibited")
+
+
+def main():
+    if not device_profile.current().has("panel-refresh"):
+        log("not on this device")
+        return 0
+    IdleRefresh()
+    GLib.MainLoop().run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

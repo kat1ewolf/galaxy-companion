@@ -13,6 +13,7 @@
     ]
   },
   "features": [
+    "panel-refresh",
     "spen",
     "spen-dock",
     "spen-remote",

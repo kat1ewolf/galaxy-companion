@@ -121,4 +121,30 @@ TRANSLATIONS = {
         "Das WLAN bleibt im Ruhezustand verbunden, sodass das Tablet nach dem Aufwachen sofort online ist und über das Netzwerk geweckt werden kann (Wake-on-LAN). Verbraucht etwas Akku. Wirkt ab dem nächsten Ruhezustand.",
         "Il Wi-Fi resta connesso durante la sospensione, così il tablet torna subito online al risveglio e può essere riattivato dalla rete (Wake-on-LAN). Consuma un po' di batteria. Funziona dalla prossima sospensione.",
         "O Wi-Fi mantém-se ligado durante a suspensão, por isso o tablet fica logo online ao acordar e pode ser acordado pela rede (Wake-on-LAN). Gasta alguma bateria. Começa a funcionar depois da próxima suspensão."),
+    # -- GNOME page: refresh rate when idle -----------------------------------
+    "Display": ("Pantalla", "Écran", "Bildschirm", "Schermo", "Ecrã"),
+    "Lower the refresh rate when idle": (
+        "Bajar la frecuencia de actualización en reposo",
+        "Réduire la fréquence d'actualisation au repos",
+        "Bildwiederholrate im Leerlauf senken",
+        "Ridurre la frequenza di aggiornamento a riposo",
+        "Baixar a taxa de atualização em repouso"),
+    "Drops to the lowest rate a few seconds after the last touch, and back at once, as on Android. Not while a video plays.": (
+        "Baja a la frecuencia más baja unos segundos después del último toque y vuelve al instante, como en Android. No mientras se reproduce un vídeo.",
+        "Passe à la fréquence la plus basse quelques secondes après le dernier contact et revient aussitôt, comme sur Android. Pas pendant la lecture d'une vidéo.",
+        "Wechselt einige Sekunden nach der letzten Berührung auf die niedrigste Rate und sofort wieder zurück, wie bei Android. Nicht während ein Video läuft.",
+        "Scende alla frequenza più bassa pochi secondi dopo l'ultimo tocco e torna subito, come su Android. Non durante la riproduzione di un video.",
+        "Desce para a taxa mais baixa alguns segundos após o último toque e volta de imediato, como no Android. Não durante a reprodução de um vídeo."),
+    "Needs a kernel that changes the refresh rate without a mode-set.": (
+        "Necesita un kernel que cambie la frecuencia de actualización sin reconfigurar la pantalla.",
+        "Nécessite un noyau qui change la fréquence d'actualisation sans reconfigurer l'écran.",
+        "Benötigt einen Kernel, der die Bildwiederholrate ohne Neukonfiguration des Bildschirms ändert.",
+        "Richiede un kernel che cambi la frequenza di aggiornamento senza riconfigurare lo schermo.",
+        "Requer um kernel que altere a taxa de atualização sem reconfigurar o ecrã."),
+    "Off while the refresh rate in GNOME Settings is already the lowest.": (
+        "Desactivado mientras la frecuencia en la configuración de GNOME ya es la más baja.",
+        "Désactivé tant que la fréquence dans les paramètres de GNOME est déjà la plus basse.",
+        "Aus, solange die Rate in den GNOME-Einstellungen bereits die niedrigste ist.",
+        "Disattivato finché la frequenza nelle impostazioni di GNOME è già la più bassa.",
+        "Desligado enquanto a taxa nas definições do GNOME já é a mais baixa."),
 }
