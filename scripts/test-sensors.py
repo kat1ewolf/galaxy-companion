@@ -30,6 +30,11 @@ class ParseTests(unittest.TestCase):
                          (154.067474,))
         self.assertEqual(sensors.parse("light", "Light sensor measurement: 140.500000 Lux"),
                          (140.5,))
+        # libssc 0.4.4 prints "m/s"; the values are rad/s (S9+, at rest)
+        self.assertEqual(
+            sensors.parse("gyroscope",
+                          "Gyroscope sensor measurement: X=-0.030543 Y=-0.014661 Z=-0.012217 m/s"),
+            (-0.030543, -0.014661, -0.012217))
 
     def test_other_lines_are_ignored(self):
         for line in ("", "Unable to initialize light sensor: UNKNOWN",
@@ -40,6 +45,8 @@ class ParseTests(unittest.TestCase):
         self.assertIsNone(sensors.parse(
             "magnetometer", "Accelerometer sensor measurement: X=1 Y=2 Z=3 m/s²"))
         self.assertIsNone(sensors.parse("gyroscope", "anything"))
+        self.assertIsNone(sensors.parse(
+            "gyroscope", "Accelerometer sensor measurement: X=1 Y=2 Z=3 m/s²"))
 
     def test_compass_points(self):
         cases = {0: "N", 22.4: "N", 22.5: "NE", 90: "E", 154: "SE", 180: "S",
@@ -50,6 +57,12 @@ class ParseTests(unittest.TestCase):
 
     def test_magnitude(self):
         self.assertAlmostEqual(sensors.magnitude((3.0, 4.0, 0.0)), 5.0)
+
+    def test_gyroscope_in_degrees_per_second(self):
+        x, y, z = sensors.degrees_per_second((3.141592653589793, -1.5707963267948966, 0.0))
+        self.assertAlmostEqual(x, 180.0)
+        self.assertAlmostEqual(y, -90.0)
+        self.assertEqual(z, 0.0)
 
 
 class SmootherTests(unittest.TestCase):
