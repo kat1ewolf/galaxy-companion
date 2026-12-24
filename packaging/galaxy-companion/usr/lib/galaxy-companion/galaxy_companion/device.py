@@ -55,6 +55,7 @@ FEATURES = (
     "battery",         # battery page: live level, charger and fuel gauge readings
     "fast-charge",     # switch between normal and fast (direct) charging
     "double-tap-wake", # wake the device with a double tap on the screen
+    "touch-sensitivity",  # increased touch sensitivity (screen protectors, gloves)
     "wifi-sleep",      # keep Wi-Fi connected in sleep (the port's gts9p-wifi-sleep)
     "sensors",         # compass, accelerometer, magnetometer and light (SSC, ssccli)
     "adb",             # Developer settings: USB and wireless debugging (gts9u-adbd)
@@ -95,6 +96,7 @@ class Device:
     battery: dict = field(default_factory=dict)
     fast_charge: dict = field(default_factory=dict)
     double_tap: dict = field(default_factory=dict)
+    touch_sensitivity: dict = field(default_factory=dict)
     bixby_key: dict = field(default_factory=dict)
     port: dict = field(default_factory=dict)
     profile_path: str = ""
@@ -246,6 +248,7 @@ def build(data, compatible=(), model="", detected=frozenset()):
         battery=data.get("battery", {}),
         fast_charge=data.get("fast_charge", {}),
         double_tap=data.get("double_tap", {}),
+        touch_sensitivity=data.get("touch_sensitivity", {}),
         bixby_key=data.get("bixby_key", {}),
         port=data.get("port", {}),
         profile_path=data.get("profile_path", ""),

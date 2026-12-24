@@ -26,6 +26,7 @@
     "charge-limit",
     "fast-charge",
     "double-tap-wake",
+    "touch-sensitivity",
     "wifi-sleep",
     "sensors",
     "adb",
@@ -130,6 +131,9 @@
     "method": "threshold",
     "battery": "sm5714-battery",
     "levels": [50, 55, 60, 65, 70, 75, 80, 85, 90, 95]
+  },
+  "touch_sensitivity": {
+    "parameter": "/sys/module/stm_fts1ba90a/parameters/high_sensitivity"
   },
   "double_tap": {
     "parameter": "/sys/module/stm_fts1ba90a/parameters/double_tap_wake"

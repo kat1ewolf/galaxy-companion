@@ -18,6 +18,7 @@ from . import flashlight
 from . import usb_data
 from . import gnome
 from . import idle_refresh
+from . import touch_sensitivity
 from .flashlight_page import FlashlightPage
 from . import adb
 from . import sleep_mode
@@ -389,6 +390,19 @@ class CompanionWindow(Adw.ApplicationWindow):
         for setting, title, subtitle in self.HARDWARE_BUTTONS:
             buttons.add(self._action_row(setting, _(title), _(subtitle)))
         page.add(buttons)
+        if touch_sensitivity.available():
+            touch = Adw.PreferencesGroup(title=_("Touchscreen"))
+            self.touch_sensitivity_row = Adw.SwitchRow(
+                title=_("Increased touch sensitivity"),
+                subtitle=_("For screen protectors and gloves, as Touch sensitivity on Android. "
+                           "May register touches more easily."),
+                active=touch_sensitivity.enabled(),
+            )
+            self.touch_sensitivity_row.add_prefix(Gtk.Image(icon_name="input-touchscreen-symbolic"))
+            self._touch_sensitivity_applying = False
+            self.touch_sensitivity_row.connect("notify::active", self._touch_sensitivity_changed)
+            touch.add(self.touch_sensitivity_row)
+            page.add(touch)
         if usb_data.available():
             usb = Adw.PreferencesGroup(title="USB")
             self.usb_data_row = Adw.SwitchRow(
@@ -403,6 +417,30 @@ class CompanionWindow(Adw.ApplicationWindow):
             page.add(usb)
         self.system_settings_page = page
         return page
+
+    def _touch_sensitivity_changed(self, row, _param):
+        if self._touch_sensitivity_applying:
+            return
+        try:
+            process = Gio.Subprocess.new(
+                ["pkexec", "/usr/libexec/galaxy-companion-charge-limit", "touch-sensitivity",
+                 "on" if row.get_active() else "off"],
+                Gio.SubprocessFlags.STDERR_SILENCE)
+        except GLib.Error:
+            self._touch_sensitivity_restore()
+            return
+        process.wait_check_async(None, self._touch_sensitivity_applied)
+
+    def _touch_sensitivity_applied(self, process, result):
+        try:
+            process.wait_check_finish(result)
+        except GLib.Error:
+            self._touch_sensitivity_restore()
+
+    def _touch_sensitivity_restore(self):
+        self._touch_sensitivity_applying = True
+        self.touch_sensitivity_row.set_active(touch_sensitivity.enabled())
+        self._touch_sensitivity_applying = False
 
     def _usb_data_toggled(self, row, _param):
         wanted = row.get_active()

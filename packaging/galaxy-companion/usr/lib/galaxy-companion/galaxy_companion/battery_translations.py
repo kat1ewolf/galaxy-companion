@@ -147,4 +147,15 @@ TRANSLATIONS = {
         "Aus, solange die Rate in den GNOME-Einstellungen 30 Hz oder weniger beträgt.",
         "Disattivato finché la frequenza nelle impostazioni di GNOME è di 30 Hz o meno.",
         "Desligado enquanto a taxa nas definições do GNOME for de 30 Hz ou menos."),
+    # -- System page: touchscreen ---------------------------------------------
+    "Touchscreen": ("Pantalla táctil", "Écran tactile", "Touchscreen", "Touchscreen", "Ecrã tátil"),
+    "Increased touch sensitivity": (
+        "Mayor sensibilidad táctil", "Sensibilité tactile accrue", "Erhöhte Touch-Empfindlichkeit",
+        "Sensibilità al tocco aumentata", "Maior sensibilidade ao toque"),
+    "For screen protectors and gloves, as Touch sensitivity on Android. May register touches more easily.": (
+        "Para protectores de pantalla y guantes, como Sensibilidad táctil en Android. Puede registrar toques con más facilidad.",
+        "Pour les protections d'écran et les gants, comme Sensibilité tactile sur Android. Peut détecter les contacts plus facilement.",
+        "Für Displayschutzfolien und Handschuhe, wie Berührungsempfindlichkeit unter Android. Berührungen werden eventuell leichter erkannt.",
+        "Per pellicole protettive e guanti, come Sensibilità al tocco su Android. Può rilevare i tocchi più facilmente.",
+        "Para películas protetoras e luvas, como Sensibilidade ao toque no Android. Pode registar toques com mais facilidade."),
 }
