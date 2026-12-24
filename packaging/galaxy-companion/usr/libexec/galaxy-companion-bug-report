@@ -176,30 +176,34 @@ def fingerprint_files():
 
 
 def fingerprint_reader_test():
-    """Find the reader through fprintd and claim/release it: it opens the sensor."""
+    """Find the reader through fprintd, claim and release it (claiming opens the sensor).
+
+    One D-Bus connection for both: fprintd ties a claim to its connection.
+    """
     out = []
-    def call(*args):
-        p = subprocess.run(["gdbus", "call", "--system", "--dest", "net.reactivated.Fprint", *args],
-                           capture_output=True, text=True, timeout=30)
-        return p.returncode, (p.stdout + p.stderr).strip()
     try:
-        code, devices = call("--object-path", "/net/reactivated/Fprint/Manager", "--method",
-                             "net.reactivated.Fprint.Manager.GetDevices")
-        out.append(f"GetDevices ({code}): {devices}")
-        paths = re.findall(r"'(/net/reactivated/Fprint/Device/\d+)'", devices)
-        for path in paths:
-            code, props = call("--object-path", path, "--method", "org.freedesktop.DBus.Properties.GetAll",
-                               "net.reactivated.Fprint.Device")
-            out.append(f"{path} properties ({code}): {props}")
-            code, claimed = call("--object-path", path, "--method", "net.reactivated.Fprint.Device.Claim", "root")
-            out.append(f"Claim ({code}): {claimed or 'ok'}  -- the reader started" if code == 0
-                       else f"Claim ({code}): {claimed}")
-            if code == 0:
-                code, released = call("--object-path", path, "--method", "net.reactivated.Fprint.Device.Release")
-                out.append(f"Release ({code}): {released or 'ok'}")
-        if not paths:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+        def call(path, iface, method, args=None):
+            return bus.call_sync("net.reactivated.Fprint", path, iface, method, args, None,
+                                 Gio.DBusCallFlags.NONE, 30000, None).unpack()
+        devices = call("/net/reactivated/Fprint/Manager", "net.reactivated.Fprint.Manager", "GetDevices")[0]
+        out.append(f"devices: {list(devices)}")
+        for path in devices:
+            props = call(path, "org.freedesktop.DBus.Properties", "GetAll",
+                         GLib.Variant("(s)", ("net.reactivated.Fprint.Device",)))[0]
+            out.append(f"{path}: {props}")
+            try:
+                call(path, "net.reactivated.Fprint.Device", "Claim", GLib.Variant("(s)", ("root",)))
+                out.append("Claim: ok, the reader opened")
+                call(path, "net.reactivated.Fprint.Device", "Release")
+                out.append("Release: ok")
+            except GLib.Error as error:
+                out.append(f"Claim/Release failed: {error.message}")
+        if not devices:
             out.append("no reader found by fprintd")
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except Exception as error:   # noqa: BLE001 - the report says what failed
         out.append(f"test failed: {error}")
     return "\n".join(out) + "\n"
 
@@ -235,8 +239,10 @@ def collect(ctx):
             ("nmcli-devices.txt", ["nmcli", "device", "show"]),
             ("nmcli-connections.txt", ["nmcli", "-f", "NAME,TYPE,DEVICE,AUTOCONNECT", "connection", "show"]),
             ("iw-dev.txt", ["iw", "dev"]),
-            ("iw-link.txt", ["iw", "dev", "wlan0", "link"]),
-            ("iw-wowlan.txt", ["iw", "phy0", "wowlan", "show"]),
+            ("iw-link.txt", ["sh", "-c", "for i in $(iw dev | awk '/Interface/{print $2}'); do "
+                             "echo \"== $i\"; iw dev \"$i\" link; iw dev \"$i\" get power_save; done"]),
+            ("iw-wowlan.txt", ["sh", "-c", "for p in $(iw phy | awk '/^Wiphy/{print $2}'); do "
+                               "echo \"== $p\"; iw phy \"$p\" wowlan show; done"]),
             ("iw-reg.txt", ["iw", "reg", "get"]),
             ("ath11k-params.txt", sysfs_dump("/sys/module/ath11k*/parameters/*")),
             ("pcie-params.txt", sysfs_dump("/sys/module/pcie_qcom/parameters/*")),
@@ -432,7 +438,9 @@ class Redactor:
         for line in self._run(["nmcli", "-t", "-f", "SSID", "device", "wifi", "list", "--rescan", "no"]).splitlines():
             if line.strip():
                 found.add(line.replace("\\:", ":"))
-        for line in self._run(["iw", "dev", "wlan0", "link"]).splitlines():
+        links = self._run(["sh", "-c", "for i in $(iw dev | awk '/Interface/{print $2}'); do "
+                           "iw dev \"$i\" link; done"])
+        for line in links.splitlines():
             if line.strip().startswith("SSID:"):
                 found.add(line.split(":", 1)[1].strip())
         for path in glob.glob("/etc/NetworkManager/system-connections/*"):
@@ -452,9 +460,12 @@ class Redactor:
             out.update(re.findall(r"androidboot\.(?:ap_serial|un)=(\S+)", cmdline))
         except OSError:
             pass
-        for path in ("/sys/devices/soc0/serial_number", "/sys/class/dmi/id/product_serial"):
+        # The USB gadget's serial (what adb and MTP show) and the firmware's.
+        for path in ("/sys/devices/soc0/serial_number", "/sys/class/dmi/id/product_serial",
+                     "/proc/device-tree/serial-number",
+                     *glob.glob("/sys/kernel/config/usb_gadget/*/strings/*/serialnumber")):
             try:
-                value = Path(path).read_text().strip()
+                value = Path(path).read_text(errors="replace").strip().strip("\x00")
                 if len(value) >= 4:
                     out.add(value)
             except OSError:
