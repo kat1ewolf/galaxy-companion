@@ -12,13 +12,36 @@ tablet use deep sleep (see sleep_mode.py for why it is off).
 Speaker protection is shown where the port ships its service: whether the
 amplifiers' DSP protection runs with this tablet's factory calibration, or
 why not (speaker_protection.py).  Read-only.
+
+Display shows the panel's current refresh rate (and its DDIC drive), where
+the kernel publishes it.  Fingerprint shows which optical data the reader
+uses, can hide the generic-data warning and put the generic file back
+(fingerprint_calibration.py).  Bug report opens bug_report_ui's dialog.
 """
+import glob
+from pathlib import Path
+
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from . import adb, sleep_mode, speaker_protection
+from . import adb, bug_report, fingerprint_calibration, sleep_mode, speaker_protection
 from .i18n import _
 
 REFRESH_SECONDS = 5
+PANEL_REFRESH = "/sys/class/backlight/*/panel_refresh"
+SOURCES = {"generic": "Generic (from another S9+)", "android": "This tablet's, from Android",
+           "file": "This tablet's, from a file", "efs": "This tablet's, from EFS",
+           "unknown": "Not provisioned yet"}
+
+
+def panel_refresh_path():
+    found = sorted(glob.glob(PANEL_REFRESH))
+    return Path(found[0]) if found else None
+
+
+def has_extras():
+    """Whether the page has something to show besides debugging, sleep and speakers."""
+    return (panel_refresh_path() is not None or fingerprint_calibration.available()
+            or bug_report.available())
 
 
 class DeveloperPage(Adw.PreferencesPage):
@@ -38,6 +61,15 @@ class DeveloperPage(Adw.PreferencesPage):
             self.add(self._sleep_group())
         if speakers:
             self.add(self._speakers_group())
+        self.panel = panel_refresh_path()
+        if self.panel is not None:
+            self.add(self._display_group())
+        self.fingerprint = fingerprint_calibration.available()
+        if self.fingerprint:
+            self.add(self._fingerprint_group())
+        if bug_report.available():
+            self.add(self._bug_report_group())
+        self.rate_timer = 0
         self._refresh()
         self.connect("map", self._mapped)
         self.connect("unmap", self._unmapped)
@@ -122,16 +154,108 @@ class DeveloperPage(Adw.PreferencesPage):
             group.add(row)
         return group
 
+    def _display_group(self):
+        group = Adw.PreferencesGroup(title=_("Display"))
+        self.rate_row = Adw.ActionRow(title=_("Current refresh rate"), use_markup=False)
+        self.rate_row.add_prefix(Gtk.Image(icon_name="video-display-symbolic"))
+        self.rate_label = Gtk.Label(css_classes=["dim-label", "numeric"], valign=Gtk.Align.CENTER)
+        self.rate_row.add_suffix(self.rate_label)
+        group.add(self.rate_row)
+        return group
+
+    def _fingerprint_group(self):
+        group = Adw.PreferencesGroup(
+            title=_("Fingerprint"),
+            description=_("The reader's optical data (egoptbds.dat). This tablet's own "
+                          "comes from Android or from a file on the Fingerprint page."))
+        self.fp_source_row = Adw.ActionRow(title=_("Optical data in use"), use_markup=False)
+        self.fp_source_row.add_prefix(Gtk.Image(icon_name="auth-fingerprint-symbolic"))
+        self.fp_source_label = Gtk.Label(css_classes=["dim-label"], valign=Gtk.Align.CENTER,
+                                         wrap=True, xalign=1)
+        self.fp_source_row.add_suffix(self.fp_source_label)
+        group.add(self.fp_source_row)
+
+        hide = Adw.SwitchRow(title=_("Hide the generic data warning"),
+                             subtitle=_("Do not warn on the Fingerprint page while the generic file is in use"))
+        settings = Gio.Settings.new("io.github.agcarbajo.GalaxyCompanion")
+        settings.bind(fingerprint_calibration.SETTING, hide, "active",
+                      Gio.SettingsBindFlags.DEFAULT | Gio.SettingsBindFlags.INVERT_BOOLEAN)
+        group.add(hide)
+
+        self.fp_reset_row = Adw.ActionRow(title=_("Reset to the generic data"),
+                                          subtitle=_("Replace this tablet's file with the generic one"),
+                                          activatable=True)
+        self.fp_reset_row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+        self.fp_reset_row.connect("activated", self._fp_reset)
+        group.add(self.fp_reset_row)
+        return group
+
+    def _bug_report_group(self):
+        group = Adw.PreferencesGroup(title=_("Bug report"))
+        row = Adw.ActionRow(title=_("Create a bug report"),
+                            subtitle=_("Collect logs into a zip in your home folder"),
+                            activatable=True)
+        row.add_prefix(Gtk.Image(icon_name="dialog-warning-symbolic"))
+        row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+        row.connect("activated", self._bug_report)
+        group.add(row)
+        return group
+
+    def _bug_report(self, _row):
+        from .bug_report_ui import BugReportDialog
+        BugReportDialog().present(self.window)
+
+    def _fp_reset(self, _row):
+        dialog = Adw.AlertDialog(
+            heading=_("Use the generic fingerprint data?"),
+            body=_("This tablet's own file is removed. Android's is copied again the next "
+                   "time you ask the dual-boot app to, or choose a file on the Fingerprint page."))
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("reset", _("Reset"))
+        dialog.set_response_appearance("reset", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def response(_dialog, answer):
+            if answer == "reset":
+                self._run_helper(str(fingerprint_calibration.HELPER), ["reset"],
+                                 _("The fingerprint data could not be reset"))
+        dialog.connect("response", response)
+        dialog.present(self.window)
+
+    def _refresh_rate(self):
+        try:
+            hz = self.panel.read_text().strip()
+        except OSError:
+            hz = ""
+        drive = self.panel.with_name("panel_drive")
+        try:
+            drive_hz = drive.read_text().strip()
+        except OSError:
+            drive_hz = ""
+        self.rate_label.set_label(f"{hz} Hz" if hz else _("Unknown"))
+        self.rate_row.set_subtitle(_("Panel drive: {hz} Hz").format(hz=drive_hz) if drive_hz else "")
+        return True
+
+    def _refresh_fingerprint(self):
+        source = fingerprint_calibration.source()
+        self.fp_source_label.set_label(_(SOURCES.get(source, source)))
+        self.fp_reset_row.set_sensitive(not self.applying and source in ("android", "file"))
+
     # -- state ---------------------------------------------------------------
 
     def _mapped(self, *_args):
         self._refresh()
         self.timer = GLib.timeout_add_seconds(REFRESH_SECONDS, self._refresh)
+        if self.panel is not None:
+            self._refresh_rate()
+            self.rate_timer = GLib.timeout_add(500, self._refresh_rate)
 
     def _unmapped(self, *_args):
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = 0
+        if self.rate_timer:
+            GLib.source_remove(self.rate_timer)
+            self.rate_timer = 0
 
     def _refresh(self):
         if self.applying:
@@ -142,6 +266,8 @@ class DeveloperPage(Adw.PreferencesPage):
             self._refresh_debugging()
         if self.speakers:
             self._refresh_speakers()
+        if self.fingerprint:
+            self._refresh_fingerprint()
         return True
 
     def _refresh_speakers(self):
@@ -313,6 +439,8 @@ class DeveloperPage(Adw.PreferencesPage):
             self.wireless_row.set_sensitive(sensitive)
         if self.sleep:
             self.deep_row.set_sensitive(sensitive)
+        if self.fingerprint:
+            self.fp_reset_row.set_sensitive(sensitive)
 
     def _run_helper(self, helper, arguments, failure):
         self.applying = True

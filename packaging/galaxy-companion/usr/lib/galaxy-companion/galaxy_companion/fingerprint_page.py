@@ -4,7 +4,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from .fingerprint import FingerprintManager
 from .fingerprint_state import FINGERS, MAX_PRINTS
-from . import device
+from . import device, fingerprint_calibration
 from .i18n import _
 
 FINGER_NAMES = dict(zip(FINGERS, (
@@ -43,6 +43,30 @@ class FingerprintPage(Adw.PreferencesPage):
         # The link opens GNOME Settings' Users page; elsewhere there is none.
         if GLib.find_program_in_path("gnome-control-center") is not None:
             self.add(intro)
+
+        # The generic optical data (from another S9+) works, but this tablet's
+        # own is better: it comes from Android (the dual-boot app copies it
+        # over) or from a file the person picks.
+        self.calibration = None
+        if fingerprint_calibration.available():
+            self.calibration = Adw.PreferencesGroup()
+            row = Adw.ActionRow(
+                title=_("Generic fingerprint data in use"),
+                subtitle=_("The reader works best with this tablet's own calibration file. "
+                           "Start Android once with the dual-boot app installed and it is "
+                           "copied over automatically, or choose this tablet's egoptbds.dat file."),
+                use_markup=False)
+            row.add_prefix(Gtk.Image(icon_name="dialog-warning-symbolic", css_classes=["warning"]))
+            self.calibration_button = Gtk.Button(label=_("Choose file…"), valign=Gtk.Align.CENTER)
+            self.calibration_button.connect("clicked", self.choose_calibration)
+            row.add_suffix(self.calibration_button)
+            self.calibration.add(row)
+            self.calibration.set_visible(False)
+            self.add(self.calibration)
+            self.settings = Gio.Settings.new("io.github.agcarbajo.GalaxyCompanion")
+            self.settings.connect(f"changed::{fingerprint_calibration.SETTING}",
+                                  lambda *_a: self.refresh_calibration())
+            self.refresh_calibration()
 
         self.saved = Adw.PreferencesGroup(title=_("Saved fingerprints"))
         self.add_button = Gtk.Button(label=_("Add fingerprint"), css_classes=["suggested-action"], valign=Gtk.Align.CENTER, sensitive=False)
@@ -120,7 +144,63 @@ class FingerprintPage(Adw.PreferencesPage):
         if params.unpack()[0]:
             self.cancel()
 
+    def refresh_calibration(self):
+        if self.calibration is None:
+            return
+        show = (fingerprint_calibration.generic()
+                and self.settings.get_boolean(fingerprint_calibration.SETTING))
+        self.calibration.set_visible(show)
+
+    def choose_calibration(self, _button):
+        dialog = Gtk.FileDialog(title=_("Choose egoptbds.dat"), modal=True)
+        only = Gtk.FileFilter(name="egoptbds.dat")
+        only.add_pattern(fingerprint_calibration.NAME)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(only)
+        dialog.set_filters(filters)
+        dialog.set_default_filter(only)
+        dialog.open(self.window, None, self.calibration_chosen)
+
+    def calibration_chosen(self, dialog, result):
+        try:
+            chosen = dialog.open_finish(result)
+        except GLib.Error:
+            return      # dismissed
+        path = chosen.get_path() if chosen else None
+        if not path:
+            return
+        if chosen.get_basename() != fingerprint_calibration.NAME:
+            self.calibration_failed(_("The file must be named egoptbds.dat."))
+            return
+        self.calibration_button.set_sensitive(False)
+        try:
+            process = Gio.Subprocess.new(
+                ["pkexec", str(fingerprint_calibration.HELPER), "import", path],
+                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+        except GLib.Error as error:
+            self.calibration_button.set_sensitive(True)
+            self.calibration_failed(error.message)
+            return
+        process.communicate_utf8_async(None, None, self.calibration_imported)
+
+    def calibration_imported(self, process, result):
+        self.calibration_button.set_sensitive(True)
+        try:
+            _ok, _out, err = process.communicate_utf8_finish(result)
+        except GLib.Error as error:
+            err = error.message
+        if not process.get_successful():
+            message = (err or "").strip().removeprefix("gts9p-fingerprint-calibration: ")
+            self.calibration_failed(message)
+        self.refresh_calibration()
+
+    def calibration_failed(self, message):
+        dialog = Adw.AlertDialog(heading=_("The fingerprint data could not be used"), body=message or "")
+        dialog.add_response("close", _("Close"))
+        dialog.present(self.window)
+
     def refresh(self):
+        self.refresh_calibration()
         if not self.running and not self.closing and not self.choosing:
             self.manager.start("list")
 

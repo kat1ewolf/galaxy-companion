@@ -28,7 +28,7 @@ from .sound_page import SoundPage
 from .subsystems_page import SubsystemsPage
 from .android_apps_page import AndroidAppsPage
 from . import subsystems
-from .developer_page import DeveloperPage
+from .developer_page import DeveloperPage, has_extras as developer_has_extras
 from .navigation import Navigation
 from .fingerprint_page import FingerprintPage
 from .home_page import HomePage
@@ -303,7 +303,7 @@ class CompanionWindow(Adw.ApplicationWindow):
         debugging = has("adb") and adb.available()
         sleep = has("sleep-mode") and sleep_mode.available()
         speakers = speaker_protection.available()
-        if debugging or sleep or speakers:
+        if debugging or sleep or speakers or developer_has_extras():
             self.view_stack.add_titled_with_icon(
                 DeveloperPage(self, debugging=debugging, sleep=sleep, speakers=speakers), "developer",
                 _("Developer"), "applications-engineering-symbolic"

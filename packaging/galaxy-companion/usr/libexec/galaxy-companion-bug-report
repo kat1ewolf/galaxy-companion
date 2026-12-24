@@ -1,0 +1,574 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Galaxy Companion: build a bug report zip in the person's home folder.
+
+    galaxy-companion-bug-report list                 the areas, as JSON
+    galaxy-companion-bug-report AREA [AREA...]       build it (root, through pkexec)
+
+Runs as root through polkit (io.github.agcarbajo.GalaxyCompanion.bug-report):
+the journal, debugfs and the boot partitions need it.  It only reads: nothing
+is changed, no boot image is written and the reader test only claims and
+releases the fingerprint reader.  The zip goes to the home folder of the
+person who asked (PKEXEC_UID), never anywhere else, and is theirs.
+
+Package versions, the kernel, the OS release and failed units are always
+included.  Every text file is redacted before it is stored: Wi-Fi network
+names (those NetworkManager knows and those in range) become <wifi-N>,
+hardware addresses <mac-N>, public IP addresses <ip-N>, and the login name,
+host name and the tablet's serial numbers are replaced too.  Wi-Fi
+passwords are never read (no connection profile is collected).
+
+Progress goes to stdout, one line per step ("step N/M area: what"), the last
+line is "zip PATH".
+"""
+import datetime
+import glob
+import io
+import ipaddress
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import socket
+import subprocess
+import sys
+import zipfile
+
+LIB = Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"
+sys.path.insert(0, str(LIB))
+
+TIMEOUT = 25
+JOURNAL_LINES = "4000"
+
+from galaxy_companion.bug_report import AREAS  # noqa: E402
+
+
+# -- what to collect ------------------------------------------------------------
+
+def J(*args, lines=JOURNAL_LINES):
+    return ["journalctl", "-b", "--no-pager", "-o", "short-precise", "-n", lines, *args]
+
+
+def K(pattern):
+    """Kernel messages of this boot matching `pattern` (case-insensitive)."""
+    return J("-k", "--case-sensitive=false", "-g", pattern)
+
+
+def units(*names):
+    out = []
+    for name in names:
+        out += ["-u", name]
+    return J(*out)
+
+
+def user_units(*names):
+    out = []
+    for name in names:
+        out += [f"_SYSTEMD_USER_UNIT={name}", "+"]
+    return J(*out[:-1])
+
+
+def user(ctx, *argv):
+    """A command in the person's graphical session."""
+    uid = ctx["uid"]
+    return ["runuser", "-u", ctx["user"], "--", "env", f"XDG_RUNTIME_DIR=/run/user/{uid}",
+            f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus", *argv]
+
+
+def sysfs_dump(pattern, limit=400):
+    """Every readable attribute file matching the glob, as `path: value`."""
+    def run():
+        lines = []
+        for path in sorted(glob.glob(pattern))[:limit]:
+            p = Path(path)
+            if not p.is_file():
+                continue
+            try:
+                value = p.read_text(errors="replace").strip()
+            except OSError as error:
+                value = f"<{error.strerror}>"
+            lines.append(f"{path}: {value[:2000]}")
+        return "\n".join(lines) + "\n"
+    return run
+
+
+def files(*patterns):
+    """Whole files (text), concatenated with headers."""
+    def run():
+        out = []
+        for pattern in patterns:
+            for path in sorted(glob.glob(pattern)):
+                try:
+                    out.append(f"===== {path}\n{Path(path).read_text(errors='replace')}")
+                except OSError as error:
+                    out.append(f"===== {path}\n<{error.strerror}>\n")
+            if not glob.glob(pattern):
+                out.append(f"===== {pattern}\n<missing>\n")
+        return "\n".join(out)
+    return run
+
+
+def pen_state(ctx):
+    return user(ctx, "gdbus", "call", "--session", "--dest", "io.github.agcarbajo.GalaxyCompanion.Hardware",
+                "--object-path", "/io/github/agcarbajo/GalaxyCompanion/Hardware", "--method",
+                "org.freedesktop.DBus.Properties.GetAll", "io.github.agcarbajo.GalaxyCompanion.Pen1")
+
+
+def dual_boot_check():
+    """Can this tablet switch to Android?  Only reads: sets, sizes and partitions."""
+    out = []
+    try:
+        from galaxy_companion import device
+        profile = device.current()
+        dual = getattr(profile, "dual_boot", None) or {}
+    except Exception as error:   # noqa: BLE001 - a report shows whatever it can
+        return f"device profile: {error}\n"
+    if not dual:
+        return "this device has no dual boot profile\n"
+    parts = dual.get("partitions", [])
+    sets_dir = Path(dual.get("sets_dir", "/var/lib/gts9u-boot-sets"))
+    out.append(f"sets directory: {sets_dir} ({'present' if sets_dir.is_dir() else 'MISSING'})")
+    for part in parts:
+        name = part.get("name")
+        node = Path("/dev/disk/by-partlabel") / name
+        try:
+            size = int(subprocess.run(["blockdev", "--getsize64", str(node)], capture_output=True,
+                                      text=True, timeout=10).stdout.strip() or 0)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            size = 0
+        out.append(f"partition {name}: {'present' if node.exists() else 'MISSING'}, "
+                   f"{size} bytes (profile {part.get('size')})")
+    if sets_dir.is_dir():
+        for set_dir in sorted(p for p in sets_dir.iterdir() if p.is_dir()):
+            kind = (set_dir / "kind").read_text().strip() if (set_dir / "kind").is_file() else "?"
+            label = (set_dir / "name.txt").read_text().strip() if (set_dir / "name.txt").is_file() else "?"
+            out.append(f"\nset {set_dir.name}: kind {kind}, name {label}")
+            for part in parts:
+                image = set_dir / f"{part.get('name')}.img"
+                if not image.is_file():
+                    out.append(f"  {image.name}: MISSING")
+                    continue
+                size = image.stat().st_size
+                verdict = "ok" if not part.get("size") or size == part["size"] else "WRONG SIZE"
+                out.append(f"  {image.name}: {size} bytes, {verdict}")
+            for extra in ("SHA256SUMS", "sha256sums"):
+                if (set_dir / extra).is_file():
+                    out.append(f"  {extra}: present")
+            android = kind == "android" or set_dir.name.startswith(("android", "oneui"))
+            if android:
+                complete = all((set_dir / f"{p.get('name')}.img").is_file() for p in parts)
+                out.append(f"  can boot into it: {'yes, every image is there' if complete else 'NO, images missing'}")
+    return "\n".join(out) + "\n"
+
+
+def fingerprint_files():
+    out = []
+    for path in ("/sys/bus/platform/devices/egis-el721", "/usr/lib/firmware/gts9u/fingerprint/egoptbds.dat",
+                 "/var/lib/ubuntu-gts9u/fingerprint", "/var/lib/ubuntu-gts9u/fingerprint/firmware",
+                 "/var/lib/ubuntu-gts9u/fingerprint/runtime", "/var/lib/gts9p-fingerprint"):
+        p = Path(path)
+        out.append(f"{path}: {'present' if p.exists() else 'MISSING'}")
+    for wanted in ("calib.dat", "egoptbds.dat", "dualfp.mdt", "dualfp.b00", "skeymast.b00", "hwvault.b00"):
+        p = Path("/var/lib/ubuntu-gts9u/fingerprint/firmware") / wanted
+        out.append(f"firmware/{wanted}: {p.stat().st_size if p.exists() else 'MISSING'}")
+    return "\n".join(out) + "\n"
+
+
+def fingerprint_reader_test():
+    """Find the reader through fprintd and claim/release it: it opens the sensor."""
+    out = []
+    def call(*args):
+        p = subprocess.run(["gdbus", "call", "--system", "--dest", "net.reactivated.Fprint", *args],
+                           capture_output=True, text=True, timeout=30)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    try:
+        code, devices = call("--object-path", "/net/reactivated/Fprint/Manager", "--method",
+                             "net.reactivated.Fprint.Manager.GetDevices")
+        out.append(f"GetDevices ({code}): {devices}")
+        paths = re.findall(r"'(/net/reactivated/Fprint/Device/\d+)'", devices)
+        for path in paths:
+            code, props = call("--object-path", path, "--method", "org.freedesktop.DBus.Properties.GetAll",
+                               "net.reactivated.Fprint.Device")
+            out.append(f"{path} properties ({code}): {props}")
+            code, claimed = call("--object-path", path, "--method", "net.reactivated.Fprint.Device.Claim", "root")
+            out.append(f"Claim ({code}): {claimed or 'ok'}  -- the reader started" if code == 0
+                       else f"Claim ({code}): {claimed}")
+            if code == 0:
+                code, released = call("--object-path", path, "--method", "net.reactivated.Fprint.Device.Release")
+                out.append(f"Release ({code}): {released or 'ok'}")
+        if not paths:
+            out.append("no reader found by fprintd")
+    except (OSError, subprocess.TimeoutExpired) as error:
+        out.append(f"test failed: {error}")
+    return "\n".join(out) + "\n"
+
+
+def collect(ctx):
+    """{area: [(file name, command list | callable)]}."""
+    uid = ctx["uid"]
+    home = ctx["home"]
+    return {
+        "always": [
+            ("packages.txt", ["rpm", "-qa", "--qf", "%{NAME} %{EPOCH}:%{VERSION}-%{RELEASE}.%{ARCH}\n"]),
+            ("uname.txt", ["uname", "-a"]),
+            ("os-release.txt", files("/etc/os-release")),
+            ("cmdline.txt", files("/proc/cmdline")),
+            ("uptime.txt", ["uptime"]),
+            ("failed-units.txt", ["systemctl", "--failed", "--no-pager", "--all"]),
+            ("user-failed-units.txt", user(ctx, "systemctl", "--user", "--failed", "--no-pager")),
+            ("errors-this-boot.txt", J("-p", "err", lines="1500")),
+            ("selinux-denials.txt", J("-t", "audit", "-g", "denied", lines="500")),
+            ("memory.txt", ["free", "-m"]),
+            ("disk.txt", ["df", "-h", "-x", "tmpfs", "-x", "devtmpfs"]),
+        ],
+        "wifi": [
+            ("networkmanager.txt", units("NetworkManager", "wpa_supplicant", "ubuntu-gts9u-wifi-address")),
+            ("kernel-wifi.txt", K("ath11k|wlan|mhi|qcom-pcie|pcie|wow")),
+            ("wifi-sleep-wake.txt", J("-t", "gts9p-wifi-sleep", "-t", "gts9p-wifi-wake",
+                                      "-t", "gts9p-wifi-recover", "-t", "gts9p-wifi-regdom")),
+            ("wifi-sleep-status.txt", ["/usr/libexec/gts9p-wifi-sleep", "status"]),
+            ("wifi-sleep-results.txt", J("--case-sensitive=false", "-g",
+                                         "wowlan|wow wakeup|wake reason|keep-in-sleep|drv_sleep|drv_in_suspend|"
+                                         "PM: suspend (entry|exit)|ath11k.*(suspend|resume)")),
+            ("nmcli.txt", ["nmcli", "general", "status"]),
+            ("nmcli-devices.txt", ["nmcli", "device", "show"]),
+            ("nmcli-connections.txt", ["nmcli", "-f", "NAME,TYPE,DEVICE,AUTOCONNECT", "connection", "show"]),
+            ("iw-dev.txt", ["iw", "dev"]),
+            ("iw-link.txt", ["iw", "dev", "wlan0", "link"]),
+            ("iw-wowlan.txt", ["iw", "phy0", "wowlan", "show"]),
+            ("iw-reg.txt", ["iw", "reg", "get"]),
+            ("ath11k-params.txt", sysfs_dump("/sys/module/ath11k*/parameters/*")),
+            ("pcie-params.txt", sysfs_dump("/sys/module/pcie_qcom/parameters/*")),
+            ("wifi-sleep-flag.txt", sysfs_dump("/var/lib/gts9p-wifi/*")),
+        ],
+        "bluetooth": [
+            ("bluetoothd.txt", units("bluetooth", "ubuntu-gts9u-bluetooth-address")),
+            ("kernel-bluetooth.txt", K("bluetooth|hci|qca|btqca|serdev")),
+            ("spen-pairing.txt", units("galaxy-companion-spen-pairing")),
+            ("bluetoothctl-show.txt", ["bluetoothctl", "--timeout", "5", "show"]),
+            ("bluetoothctl-devices.txt", ["bluetoothctl", "--timeout", "5", "devices"]),
+            ("bluetoothctl-info.txt", ["sh", "-c", "for d in $(bluetoothctl --timeout 5 devices | "
+                                       "awk '{print $2}'); do bluetoothctl --timeout 5 info \"$d\"; done"]),
+            ("spen-state.txt", pen_state(ctx)),
+            ("spen-hardware-log.txt", user_units("galaxy-companion-hardware.service")),
+            ("rfkill.txt", ["rfkill", "list"]),
+        ],
+        "boot": [
+            ("boots.txt", ["journalctl", "--list-boots", "--no-pager"]),
+            ("previous-boot-errors.txt", ["journalctl", "-b", "-1", "-p", "err", "--no-pager", "-n", "1500"]),
+            ("previous-boot-end.txt", ["journalctl", "-b", "-1", "--no-pager", "-n", "300"]),
+            ("systemd-analyze.txt", ["systemd-analyze"]),
+            ("systemd-blame.txt", ["systemd-analyze", "blame", "--no-pager"]),
+            ("critical-chain.txt", ["systemd-analyze", "critical-chain", "--no-pager"]),
+            ("kernel-warnings.txt", J("-k", "-p", "warning")),
+            ("boot-units.txt", units("galaxy-companion-boot-capture", "gts9p-save-boot-log", "gts9p-boot-logo",
+                                     "ubuntu-gts9u-root-health-boot", "ubuntu-gts9u-root-accept",
+                                     "ubuntu-gts9u-grow-rootfs")),
+            ("boot-status.txt", ["/usr/libexec/galaxy-companion-boot-status"]),
+            ("dual-boot-check.txt", dual_boot_check),
+            ("kernels.txt", ["rpm", "-q", "gts9p-kernel", "kernel-core"]),
+            ("boot-dir.txt", ["ls", "-la", "/boot"]),
+            ("partitions.txt", ["lsblk", "-o", "NAME,SIZE,FSTYPE,PARTLABEL,MOUNTPOINTS"]),
+            ("bootloader-log-list.txt", ["ls", "-la", "/var/log/gts9p-boot-log"]),
+            ("bootloader-log-latest.txt", ["sh", "-c", "ls -t /var/log/gts9p-boot-log/*.txt 2>/dev/null | "
+                                           "head -1 | xargs -r tail -n 600"]),
+        ],
+        "fingerprint": [
+            ("fingerprint-services.txt", units("ubuntu-gts9u-fingerprint-provision", "ubuntu-gts9u-fingerprint-secure",
+                                               "ubuntu-gts9u-fingerprint-ui", "gts9p-fingerprint-calibration",
+                                               "fprintd", "ubuntu-gts9u-qcomtee", "gts9p-minkgw")),
+            ("kernel-fingerprint.txt", K("egis|el721|spss|qseecom|qcomtee|smcinvoke|fingerprint")),
+            ("provision-check.txt", ["/usr/libexec/ubuntu-gts9u-fingerprint-provision", "--check"]),
+            ("provenance.json", files("/var/lib/ubuntu-gts9u/fingerprint/provenance.json")),
+            ("optical-data-status.json", files("/var/lib/gts9p-fingerprint/status.json")),
+            ("files.txt", fingerprint_files),
+            ("reader-test.txt", fingerprint_reader_test),
+            ("secure-logs.txt", ["sh", "-c", "ls -t /var/log/gts9u-fingerprint-secure/* 2>/dev/null | head -2 | "
+                                 "xargs -r tail -n 300"]),
+            ("enrolled.txt", ["fprintd-list", ctx["user"]]),
+        ],
+        "audio": [
+            ("audio-services.txt", units("gts9p-speaker-protection", f"ubuntu-gts9u-audio-session@{uid}",
+                                         "ubuntu-gts9u-adsp-boot", "pd-mapper")),
+            ("pipewire.txt", user_units("pipewire.service", "wireplumber.service", "pipewire-pulse.service")),
+            ("kernel-audio.txt", K("snd|asoc|q6|apm|wsa|wcd|lpass|macro|soundwire|swr|audio|adsp")),
+            ("speaker-calibration.json", files("/run/gts9p-speaker-protection/status.json")),
+            ("cards.txt", files("/proc/asound/cards")),
+            ("playback-devices.txt", ["aplay", "-l"]),
+            ("capture-devices.txt", ["arecord", "-l"]),
+            ("mixer.txt", ["amixer", "-c", "0", "contents"]),
+            ("wpctl-status.txt", user(ctx, "wpctl", "status")),
+            ("pactl-sinks.txt", user(ctx, "pactl", "list", "sinks")),
+            ("pactl-sources.txt", user(ctx, "pactl", "list", "sources")),
+        ],
+        "usb": [
+            ("usb-services.txt", units("gts9p-usb-gadget", f"gts9u-adbd@{ctx['user']}")),
+            ("mtp.txt", user_units("gts9p-mtp.service", "galaxy-companion-adb-agent.service")),
+            ("kernel-usb.txt", K("usb|dwc3|typec|tcpm|sm5714|gadget|udc|xhci|ffs")),
+            ("tcpm-log.txt", files("/sys/kernel/debug/usb/tcpm-*/log")),
+            ("typec.txt", sysfs_dump("/sys/class/typec/*/*")),
+            ("udc.txt", sysfs_dump("/sys/class/udc/*/*")),
+            ("gadget.txt", ["find", "/sys/kernel/config/usb_gadget", "-maxdepth", "4"]),
+            ("data-switch.txt", ["sh", "-c", "if [ -e /var/lib/gts9p-usb/data-disabled ]; then "
+                                 "echo 'USB data: off (data-disabled present)'; else echo 'USB data: on'; fi"]),
+            ("lsusb.txt", ["lsusb", "-t"]),
+            ("power-supply-usb.txt", sysfs_dump("/sys/class/power_supply/*usb*/*")),
+        ],
+        "sleep": [
+            ("sleep-journal.txt", J("--case-sensitive=false", "-g",
+                                    "PM: |suspend|resume|freezing|wakeup|wake up|s2idle|sleep")),
+            ("sleep-services.txt", units("gts9p-sleep-power", "ubuntu-gts9u-sleep-mode", "systemd-suspend",
+                                         "ubuntu-gts9u-sensors-resume", "gts9p-cdsp-resume")),
+            ("power.txt", sysfs_dump("/sys/power/*")),
+            ("suspend-stats.txt", sysfs_dump("/sys/power/suspend_stats/*")),
+            ("wakeup-sources.txt", files("/sys/kernel/debug/wakeup_sources")),
+            ("qcom-stats.txt", sysfs_dump("/sys/kernel/debug/qcom_stats/*")),
+            ("inhibitors.txt", ["systemd-inhibit", "--list", "--no-pager"]),
+            ("deep-sleep.txt", sysfs_dump("/var/lib/ubuntu-gts9u/allow-deep-sleep")),
+        ],
+        "screen": [
+            ("kernel-display-touch.txt", K("drm|dpu|dsi|msm|panel|ana38407|fts|touch|adreno|a7xx|gpu|backlight")),
+            ("gnome-shell.txt", J("_COMM=gnome-shell")),
+            ("display-params.txt", sysfs_dump("/sys/module/msm/parameters/*")),
+            ("touch-params.txt", sysfs_dump("/sys/module/stm_fts1ba90a/parameters/*")),
+            ("backlight.txt", sysfs_dump("/sys/class/backlight/*/*")),
+            ("panel-services.txt", units("ubuntu-gts9u-panel-coldboot-recover")),
+            ("idle-refresh.txt", user_units("galaxy-companion-idle-refresh.service")),
+            ("input-devices.txt", ["libinput", "list-devices"]),
+            ("monitors.txt", user(ctx, "gdbus", "call", "--session", "--dest", "org.gnome.Mutter.DisplayConfig",
+                                  "--object-path", "/org/gnome/Mutter/DisplayConfig", "--method",
+                                  "org.gnome.Mutter.DisplayConfig.GetCurrentState")),
+            ("monitors.xml", files(f"{home}/.config/monitors.xml")),
+            ("gpu-renderer.txt", files("/sys/kernel/debug/dri/*/name")),
+        ],
+        "sensors": [
+            ("sensor-services.txt", units("iio-sensor-proxy", "hexagonrpcd-adsp-sensorspd",
+                                          "ubuntu-gts9u-sensor-registry", "gts9p-sensor-registry-provision",
+                                          "ubuntu-gts9u-sensors-resume")),
+            ("kernel-sensors.txt", K("slpi|adsp|fastrpc|ssc|sensor|iio|hall")),
+            ("sensor-snapshot.txt", ["timeout", "6", "monitor-sensor"]),
+            ("iio.txt", sysfs_dump("/sys/bus/iio/devices/*/name")),
+            ("iio-values.txt", sysfs_dump("/sys/bus/iio/devices/*/in_*_raw")),
+        ],
+        "battery": [
+            ("upower.txt", ["upower", "-d"]),
+            ("power-supply.txt", sysfs_dump("/sys/class/power_supply/*/*")),
+            ("charging-services.txt", units("galaxy-companion-charge-limit", "ubuntu-gts9u-battery-capacity")),
+            ("kernel-charging.txt", K("charger|battery|fuel|max77705|sm5714|pdic|pd ")),
+            ("companion-battery-state.txt", sysfs_dump("/var/lib/galaxy-companion/*")),
+        ],
+        "thermal": [
+            ("thermal-zones.txt", sysfs_dump("/sys/class/thermal/thermal_zone*/[tm]*")),
+            ("cooling.txt", sysfs_dump("/sys/class/thermal/cooling_device*/cur_state")),
+            ("cpufreq.txt", sysfs_dump("/sys/devices/system/cpu/cpufreq/policy*/scaling_*")),
+            ("gpu-freq.txt", sysfs_dump("/sys/class/devfreq/*/cur_freq")),
+            ("cpu-boost.txt", units("ubuntu-gts9u-cpu-boost")),
+            ("power-profile.txt", ["powerprofilesctl", "get"]),
+            ("top.txt", ["top", "-b", "-n", "1", "-w", "200"]),
+        ],
+        "camera": [
+            ("cameras.txt", ["cam", "-l"]),
+            ("camera-services.txt", units("ubuntu-gts9u-camera-relays")),
+            ("kernel-camera.txt", K("camss|cci|camera|imx|s5k|hi847|v4l2|flash")),
+            ("media-devices.txt", ["sh", "-c", "ls -la /dev/media* /dev/video* 2>&1"]),
+        ],
+        "keyboard": [
+            ("pogo.txt", units("ubuntu-gts9u-pogo-firmware", "galaxy-companion-keyboard-feedback")),
+            ("kernel-keyboard.txt", K("pogo|keyboard|hid|stm32")),
+            ("input-devices.txt", files("/proc/bus/input/devices")),
+        ],
+        "companion": [
+            ("companion-user-services.txt", J(f"_UID={uid}", "--case-sensitive=false", "-g", "galaxy-companion")),
+            ("companion-system-services.txt", units("galaxy-companion-*")),
+            ("companion-settings.txt", user(ctx, "gsettings", "list-recursively", "io.github.agcarbajo.GalaxyCompanion")),
+            ("device-profile.txt", ["sh", "-c", "cat /proc/device-tree/model; echo; "
+                                    "ls /usr/share/galaxy-companion/devices/"]),
+        ],
+        "journal": [
+            ("journal-this-boot.txt", ["journalctl", "-b", "--no-pager", "-o", "short-precise"]),
+        ],
+    }
+
+
+# -- redaction ------------------------------------------------------------------
+
+MAC = re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
+IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+# Anything shaped like an IPv6 address; ipaddress decides (times stay).
+IPV6 = re.compile(r"(?<![0-9A-Za-z:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![0-9A-Za-z:])")
+SERIAL_KEYS = re.compile(r"((?:serialno|serial_number|serial-number|SerialNumber|ro\.serialno)[=: ]+)\S+")
+
+
+class Redactor:
+    def __init__(self, ctx):
+        self.names = {}
+        self.macs = {}
+        self.ips = {}
+        words = []
+        for ssid in sorted(self._ssids(), key=len, reverse=True):
+            self.names.setdefault(ssid, f"<wifi-{len(self.names) + 1}>")
+        for value, placeholder in ((ctx["user"], "<user>"), (socket.gethostname().split(".")[0], "<host>"),
+                                   (socket.gethostname(), "<host>")):
+            if value and len(value) >= 3 and value not in ("localhost", "fedora", "root"):
+                words.append((value, placeholder))
+        for serial in self._serials():
+            words.append((serial, "<serial>"))
+        self.words = sorted(words, key=lambda w: len(w[0]), reverse=True)
+
+    @staticmethod
+    def _run(argv):
+        try:
+            return subprocess.run(argv, capture_output=True, text=True, timeout=15).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+
+    def _ssids(self):
+        found = set()
+        for line in self._run(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"]).splitlines():
+            name, _, kind = line.rpartition(":")
+            if "wireless" in kind and name:
+                found.add(name.replace("\\:", ":"))
+        for line in self._run(["nmcli", "-t", "-f", "SSID", "device", "wifi", "list", "--rescan", "no"]).splitlines():
+            if line.strip():
+                found.add(line.replace("\\:", ":"))
+        for line in self._run(["iw", "dev", "wlan0", "link"]).splitlines():
+            if line.strip().startswith("SSID:"):
+                found.add(line.split(":", 1)[1].strip())
+        for path in glob.glob("/etc/NetworkManager/system-connections/*"):
+            try:
+                for line in Path(path).read_text(errors="replace").splitlines():
+                    if line.startswith("ssid="):     # only the name; nothing else is read
+                        found.add(line[5:].strip())
+            except OSError:
+                pass
+        return {s for s in found if len(s) >= 2}
+
+    def _serials(self):
+        out = set()
+        try:
+            cmdline = Path("/proc/cmdline").read_text()
+            out.update(re.findall(r"androidboot\.serialno=(\S+)", cmdline))
+            out.update(re.findall(r"androidboot\.(?:ap_serial|un)=(\S+)", cmdline))
+        except OSError:
+            pass
+        for path in ("/sys/devices/soc0/serial_number", "/sys/class/dmi/id/product_serial"):
+            try:
+                value = Path(path).read_text().strip()
+                if len(value) >= 4:
+                    out.add(value)
+            except OSError:
+                pass
+        return {s for s in out if len(s) >= 4}
+
+    def _mac(self, match):
+        key = match.group(0).lower().replace("-", ":")
+        if key in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"):
+            return match.group(0)
+        return self.macs.setdefault(key, f"<mac-{len(self.macs) + 1}>")
+
+    def _ip(self, match, version):
+        text = match.group(0)
+        try:
+            address = ipaddress.ip_address(text)
+        except ValueError:
+            return text
+        if address.is_private or address.is_loopback or address.is_link_local or \
+                address.is_multicast or address.is_unspecified or address.is_reserved:
+            return text
+        return self.ips.setdefault(text, f"<ip-{len(self.ips) + 1}>")
+
+    def __call__(self, text):
+        for ssid, placeholder in self.names.items():
+            text = text.replace(ssid, placeholder)
+        for value, placeholder in self.words:
+            text = re.sub(r"(?<![\w-])" + re.escape(value) + r"(?![\w-])", placeholder, text)
+        text = SERIAL_KEYS.sub(lambda m: m.group(1) + "<serial>", text)
+        text = re.sub(r"((?:psk|password|passphrase|wep-key\d?)\s*[=:]\s*)\S+", r"\1<secret>", text,
+                      flags=re.IGNORECASE)
+        text = MAC.sub(self._mac, text)
+        text = IPV6.sub(lambda m: self._ip(m, 6), text)
+        text = IPV4.sub(lambda m: self._ip(m, 4), text)
+        return text
+
+
+# -- running it -----------------------------------------------------------------
+
+def requester():
+    uid = int(os.environ.get("PKEXEC_UID", os.getuid()))
+    entry = pwd.getpwuid(uid)
+    return {"uid": uid, "gid": entry.pw_gid, "user": entry.pw_name, "home": entry.pw_dir}
+
+
+def run_step(spec):
+    if callable(spec):
+        return spec()
+    try:
+        p = subprocess.run(spec, capture_output=True, text=True, errors="replace", timeout=TIMEOUT,
+                           stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return f"$ {' '.join(spec)}\n<not installed>\n"
+    except subprocess.TimeoutExpired as error:
+        out = error.stdout.decode(errors="replace") if isinstance(error.stdout, bytes) else (error.stdout or "")
+        return f"$ {' '.join(spec)}\n{out}\n<timed out after {TIMEOUT} s>\n"
+    text = f"$ {' '.join(spec)}\n{p.stdout}"
+    if p.stderr.strip():
+        text += f"\n--- stderr\n{p.stderr}"
+    if p.returncode:
+        text += f"\n<exit status {p.returncode}>\n"
+    return text
+
+
+def build(areas):
+    ctx = requester()
+    plan = collect(ctx)
+    wanted = ["always"] + [a for a in AREAS if a in areas]
+    steps = [(area, name, spec) for area in wanted for name, spec in plan[area]]
+    redact = Redactor(ctx)
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    target = Path(ctx["home"]) / f"galaxy-tab-bug-report_{stamp}.zip"
+    partial = target.with_suffix(".zip.part")
+    summary = {"created": stamp, "areas": [a for a in wanted if a != "always"],
+               "redacted": "Wi-Fi names, hardware and public IP addresses, login and host names, serial numbers",
+               "steps": []}
+    with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
+        for index, (area, name, spec) in enumerate(steps, 1):
+            print(f"step {index}/{len(steps)} {area}: {name}", flush=True)
+            try:
+                text = run_step(spec)
+            except Exception as error:   # noqa: BLE001 - one broken step must not lose the rest
+                text = f"<failed: {error}>\n"
+            folder = "system" if area == "always" else area
+            archive.writestr(f"{folder}/{name}", redact(text))
+            summary["steps"].append(f"{folder}/{name}")
+        archive.writestr("README.txt", redact(
+            "Galaxy Tab bug report from Galaxy Companion.\n"
+            f"Created {stamp}; areas: {', '.join(summary['areas']) or 'system only'}.\n"
+            f"Redacted: {summary['redacted']}.\n"
+            "Check it before sharing it: logs can still mention files or programs you used.\n"))
+        archive.writestr("summary.json", json.dumps(summary, indent=1))
+    os.chown(partial, ctx["uid"], ctx["gid"])
+    os.chmod(partial, 0o600)
+    os.replace(partial, target)
+    print(f"zip {target}", flush=True)
+    return 0
+
+
+def main(argv):
+    if len(argv) == 2 and argv[1] == "list":
+        print(json.dumps(AREAS))
+        return 0
+    areas = argv[1:]
+    unknown = [a for a in areas if a not in AREAS]
+    if unknown:
+        print(f"galaxy-companion-bug-report: unknown area {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("galaxy-companion-bug-report: run through pkexec", file=sys.stderr)
+        return 1
+    os.umask(0o077)
+    return build(set(areas))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
