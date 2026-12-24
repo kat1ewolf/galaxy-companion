@@ -20,6 +20,18 @@
   <url type="homepage">https://github.com/kat1ewolf/galaxy-companion</url>
   <url type="bugtracker">https://github.com/kat1ewolf/galaxy-companion/issues</url>
   <releases>
+    <release version="1.1.0" date="2026-12-23" type="stable">
+      <description>
+        <ul>
+          <li>Dualboot app: a Fingerprint section that copies this tablet's fingerprint data (egoptbds.dat) to Fedora once by itself, again on request, or to internal storage for keeping.</li>
+          <li>Dualboot app: no longer stays on "Checking…" when the root manager never answers.</li>
+          <li>Fingerprint page: a warning while the generic fingerprint data is in use, and a way to choose this tablet's file.</li>
+          <li>Developer page: the panel's current refresh rate, fingerprint data options and a bug report builder that removes network names, addresses and serial numbers.</li>
+          <li>Stay connected to Wi-Fi while asleep, a lower refresh rate when idle, increased touch sensitivity and the gyroscope on the Sensors page.</li>
+          <li>Fewer background wakeups.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.1" date="2026-11-15" type="stable">
       <description>
         <ul>
