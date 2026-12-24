@@ -164,12 +164,12 @@ def dual_boot_check():
 
 def fingerprint_files():
     out = []
-    for path in ("/sys/bus/platform/devices/egis-el721", "/usr/lib/firmware/gts9u/fingerprint/egoptbds.dat",
+    for path in ("/sys/bus/platform/devices/egis-el721",
                  "/var/lib/ubuntu-gts9u/fingerprint", "/var/lib/ubuntu-gts9u/fingerprint/firmware",
-                 "/var/lib/ubuntu-gts9u/fingerprint/runtime", "/var/lib/gts9p-fingerprint"):
+                 "/var/lib/ubuntu-gts9u/fingerprint/runtime"):
         p = Path(path)
         out.append(f"{path}: {'present' if p.exists() else 'MISSING'}")
-    for wanted in ("calib.dat", "egoptbds.dat", "dualfp.mdt", "dualfp.b00", "skeymast.b00", "hwvault.b00"):
+    for wanted in ("calib.dat", "dualfp.mdt", "dualfp.b00", "skeymast.b00", "hwvault.b00"):
         p = Path("/var/lib/ubuntu-gts9u/fingerprint/firmware") / wanted
         out.append(f"firmware/{wanted}: {p.stat().st_size if p.exists() else 'MISSING'}")
     return "\n".join(out) + "\n"
@@ -287,7 +287,6 @@ def collect(ctx):
             ("kernel-fingerprint.txt", K("egis|el721|spss|qseecom|qcomtee|smcinvoke|fingerprint")),
             ("provision-check.txt", ["/usr/libexec/ubuntu-gts9u-fingerprint-provision", "--check"]),
             ("provenance.json", files("/var/lib/ubuntu-gts9u/fingerprint/provenance.json")),
-            ("optical-data-status.json", files("/var/lib/gts9p-fingerprint/status.json")),
             ("files.txt", fingerprint_files),
             ("reader-test.txt", fingerprint_reader_test),
             ("secure-logs.txt", ["sh", "-c", "ls -t /var/log/gts9u-fingerprint-secure/* 2>/dev/null | head -2 | "

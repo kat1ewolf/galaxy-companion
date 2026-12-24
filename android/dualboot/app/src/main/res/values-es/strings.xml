@@ -85,24 +85,4 @@
     <string name="notify_channel">Actualizaciones</string>
     <string name="notify_title">Dualboot %1$s está disponible</string>
     <string name="notify_body">Abre la app para instalarla.</string>
-    <string name="section_fingerprint">Huella digital</string>
-    <string name="fp_android">Datos de huella digital de esta tableta</string>
-    <string name="fp_android_found">Encontrados en Android (egoptbds.dat)</string>
-    <string name="fp_android_missing">No se encontraron en Android. Configura primero una huella en los ajustes de Android.</string>
-    <string name="fp_linux">Linux usa</string>
-    <string name="fp_linux_none">No se encontró Linux</string>
-    <string name="fp_linux_pending">Los datos de esta tableta, desde el próximo inicio de Linux</string>
-    <string name="fp_linux_android">Los datos de esta tableta, desde Android</string>
-    <string name="fp_linux_file">Los datos de esta tableta, desde un archivo</string>
-    <string name="fp_linux_efs">Los datos de esta tableta, desde EFS</string>
-    <string name="fp_linux_generic">Datos genéricos de otra tableta</string>
-    <string name="fp_linux_unknown">Aún no informado: inicia Linux una vez</string>
-    <string name="fp_auto">Copia automática a Linux</string>
-    <string name="fp_auto_done">Hecha</string>
-    <string name="fp_auto_not_yet">Aún no</string>
-    <string name="fp_recopy">Volver a copiar a Linux</string>
-    <string name="fp_to_storage">Copiar al almacenamiento interno</string>
-    <string name="fp_copied_linux">Copiado. Linux lo usa desde su próximo inicio.</string>
-    <string name="fp_copied_storage">Copiado a /storage/emulated/0/egoptbds.dat. Guárdalo en un lugar seguro.</string>
-    <string name="fp_copy_failed">No se pudo copiar el archivo.</string>
 </resources>

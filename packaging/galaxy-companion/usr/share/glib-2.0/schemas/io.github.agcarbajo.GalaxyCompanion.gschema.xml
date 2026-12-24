@@ -5,8 +5,6 @@
   <schema id="io.github.agcarbajo.GalaxyCompanion" path="/io/github/agcarbajo/TabCompanion/">
     <key name="weekly-update-checks" type="b"><default>false</default></key>
     <key name="idle-refresh-enabled" type="b"><default>false</default></key>
-    <!-- Fingerprint page: warn while the generic optical data (egoptbds.dat) is in use. -->
-    <key name="fingerprint-generic-warning" type="b"><default>true</default></key>
     <!-- Status LED: rules as a JSON list (see led_rules.py); empty = defaults. -->
     <key name="led-enabled" type="b"><default>true</default></key>
     <key name="led-rules" type="s"><default>''</default></key>

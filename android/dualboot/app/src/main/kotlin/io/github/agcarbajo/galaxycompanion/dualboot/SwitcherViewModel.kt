@@ -44,11 +44,6 @@ data class UiState(
     val runError: Int? = null,
     val runErrorArg: String = "",
     val runErrorDetail: String = "",
-    /** This tablet's fingerprint optical data; null until read, or without root. */
-    val fingerprint: Fingerprint.Status? = null,
-    /** The last fingerprint action's result, a string resource. */
-    val fingerprintMessage: Int? = null,
-    val fingerprintBusy: Boolean = false,
 ) {
     /** Written but not yet booted: only a restart is missing. */
     val staged: Boolean
@@ -80,11 +75,7 @@ class SwitcherViewModel(app: Application) : AndroidViewModel(app) {
         val context = getApplication<Application>()
         val profile = withContext(Dispatchers.IO) { Profile.current(context) }
         if (profile == null) {
-            // No dual boot here, but Android's fingerprint file can still be kept.
-            val fp = withContext(Dispatchers.IO) {
-                if (Root.available()) Fingerprint.status(context, false) else null
-            }
-            _state.update { it.copy(loading = false, hasRoot = fp != null, profile = null, fingerprint = fp) }
+            _state.update { it.copy(loading = false, hasRoot = true, profile = null) }
             return@launch
         }
         val snapshot = withContext(Dispatchers.IO) {
@@ -92,15 +83,6 @@ class SwitcherViewModel(app: Application) : AndroidViewModel(app) {
 
             val shot = BootState.read(context)
             shot to BootSets.storage()
-        }
-        val fingerprint = snapshot?.let { (shot, _) ->
-            withContext(Dispatchers.IO) {
-                synchronized(BootSets) {
-                    val first = Fingerprint.status(context, shot.linuxFound)
-                    if (Fingerprint.autoCopy(context, first)) Fingerprint.status(context, shot.linuxFound)
-                    else first
-                }
-            }
         }
 
         if (snapshot == null) {
@@ -121,35 +103,9 @@ class SwitcherViewModel(app: Application) : AndroidViewModel(app) {
                 storage = storage,
                 maintenanceLog = BootMaintenance.log(context),
                 hasRun = true,
-                fingerprint = fingerprint,
             )
         }
     }
-
-    /** Copies Android's egoptbds.dat to Linux again, whatever was copied before. */
-    fun fingerprintToLinux() = fingerprintAction(R.string.fp_copied_linux, R.string.fp_copy_failed) {
-        Fingerprint.copyToLinux(it)
-    }
-
-    /** Copies Android's egoptbds.dat to internal storage. */
-    fun fingerprintToStorage() = fingerprintAction(R.string.fp_copied_storage, R.string.fp_copy_failed) {
-        Fingerprint.copyToStorage()
-    }
-
-    private fun fingerprintAction(ok: Int, failed: Int, action: (Application) -> Boolean) =
-        viewModelScope.launch {
-            if (_state.value.fingerprintBusy || _state.value.busy) return@launch
-            _state.update { it.copy(fingerprintBusy = true, fingerprintMessage = null) }
-            val context = getApplication<Application>()
-            val linux = _state.value.linuxFound
-            val (done, status) = withContext(Dispatchers.IO) {
-                synchronized(BootSets) { action(context) to Fingerprint.status(context, linux) }
-            }
-            _state.update {
-                it.copy(fingerprintBusy = false, fingerprint = status,
-                    fingerprintMessage = if (done) ok else failed)
-            }
-        }
 
     /** Writes a set's images to the boot partitions without restarting. */
     fun stage(set: BootSets.BootSet) = apply(set, thenReboot = false)

@@ -101,24 +101,4 @@
     <string name="notify_channel">Updates</string>
     <string name="notify_title">Dualboot %1$s is available</string>
     <string name="notify_body">Open the app to install it.</string>
-    <string name="section_fingerprint">Fingerprint</string>
-    <string name="fp_android">This tablet\'s fingerprint data</string>
-    <string name="fp_android_found">Found in Android (egoptbds.dat)</string>
-    <string name="fp_android_missing">Not found in Android. Set up a fingerprint in Android\'s settings first.</string>
-    <string name="fp_linux">Linux uses</string>
-    <string name="fp_linux_none">Linux not found</string>
-    <string name="fp_linux_pending">This tablet\'s data, from the next Linux start</string>
-    <string name="fp_linux_android">This tablet\'s data, from Android</string>
-    <string name="fp_linux_file">This tablet\'s data, from a file</string>
-    <string name="fp_linux_efs">This tablet\'s data, from EFS</string>
-    <string name="fp_linux_generic">Generic data from another tablet</string>
-    <string name="fp_linux_unknown">Not reported yet: start Linux once</string>
-    <string name="fp_auto">Automatic copy to Linux</string>
-    <string name="fp_auto_done">Done</string>
-    <string name="fp_auto_not_yet">Not done yet</string>
-    <string name="fp_recopy">Copy to Linux again</string>
-    <string name="fp_to_storage">Copy to internal storage</string>
-    <string name="fp_copied_linux">Copied. Linux uses it from its next start.</string>
-    <string name="fp_copied_storage">Copied to /storage/emulated/0/egoptbds.dat. Keep it somewhere safe.</string>
-    <string name="fp_copy_failed">The file could not be copied.</string>
 </resources>
