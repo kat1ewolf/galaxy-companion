@@ -1071,14 +1071,18 @@ class HardwareService:
     def _spen_pairing_active(self):
         if self.system_bus is None:
             return False
+        # One proxy, not one per sample: each new one asked the bus for the
+        # name's owner (GetNameOwner every second).
         try:
-            service = dbus.Interface(
-                self.system_bus.get_object(
-                    PAIRING_BUS_NAME, PAIRING_OBJECT_PATH, introspect=False
-                ), PAIRING_BUS_NAME,
-            )
-            return bool(service.GetPairingActive(timeout=1))
+            if getattr(self, "_pairing_proxy", None) is None:
+                self._pairing_proxy = dbus.Interface(
+                    self.system_bus.get_object(
+                        PAIRING_BUS_NAME, PAIRING_OBJECT_PATH, introspect=False
+                    ), PAIRING_BUS_NAME,
+                )
+            return bool(self._pairing_proxy.GetPairingActive(timeout=1))
         except dbus.DBusException:
+            self._pairing_proxy = None   # the service restarted: look it up again
             return False
 
     def _spen_gatt_success(self):

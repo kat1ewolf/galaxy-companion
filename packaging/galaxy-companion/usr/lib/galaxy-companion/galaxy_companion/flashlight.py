@@ -68,14 +68,25 @@ def set_level(value):
     _announce(value)
 
 
+_SETTINGS = None
+
+
 def _settings():
-    """Galaxy Companion's torch settings and the profile's own, when installed."""
-    source = Gio.SettingsSchemaSource.get_default()
-    out = []
-    for schema in dict.fromkeys((SCHEMA, _config().get("schema", ""))):
-        if schema and source is not None and source.lookup(schema, True) is not None:
-            out.append(Gio.Settings.new(schema))
-    return out
+    """Galaxy Companion's torch settings and the profile's own, when installed.
+
+    Made once: the API reads the stored level on every refresh (each second),
+    and every new GSettings object subscribed to dconf's change signals and
+    unsubscribed again when dropped (six match-rule calls a second on the
+    system bus)."""
+    global _SETTINGS
+    if _SETTINGS is None:
+        source = Gio.SettingsSchemaSource.get_default()
+        _SETTINGS = [
+            Gio.Settings.new(schema)
+            for schema in dict.fromkeys((SCHEMA, _config().get("schema", "")))
+            if schema and source is not None and source.lookup(schema, True) is not None
+        ]
+    return _SETTINGS
 
 
 def stored_level():

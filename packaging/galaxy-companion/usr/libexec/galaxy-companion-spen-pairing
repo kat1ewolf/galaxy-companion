@@ -105,6 +105,16 @@ class PairingService(dbus.service.Object):
             "org.freedesktop.DBus.ObjectManager",
         )
         objects = self.manager.GetManagedObjects()
+        # BlueZ's objects, cached for tick(): fetching them every 2 s kept
+        # bluetoothd and the bus busy.  Any change BlueZ reports drops the
+        # cache; it is also refreshed after OBJECTS_MAX_AGE.
+        self._objects = None
+        self._objects_until = 0.0
+        for signal, interface in (("InterfacesAdded", "org.freedesktop.DBus.ObjectManager"),
+                                  ("InterfacesRemoved", "org.freedesktop.DBus.ObjectManager"),
+                                  ("PropertiesChanged", PROPERTIES_IFACE)):
+            self.bus.add_signal_receiver(self._objects_changed, signal_name=signal,
+                                         dbus_interface=interface, bus_name=BLUEZ)
         self.adapter_path = next(
             path for path, interfaces in objects.items() if ADAPTER_IFACE in interfaces
         )
@@ -297,10 +307,21 @@ class PairingService(dbus.service.Object):
         except OSError:
             return False
 
+    OBJECTS_MAX_AGE = 30
+
+    def _objects_changed(self, *_args):
+        self._objects = None
+
+    def managed_objects(self):
+        if self._objects is None or time.monotonic() >= self._objects_until:
+            self._objects = self.manager.GetManagedObjects()
+            self._objects_until = time.monotonic() + self.OBJECTS_MAX_AGE
+        return self._objects
+
     def devices(self):
         return {
             path: interfaces[DEVICE_IFACE]
-            for path, interfaces in self.manager.GetManagedObjects().items()
+            for path, interfaces in self.managed_objects().items()
             if DEVICE_IFACE in interfaces
         }
 
