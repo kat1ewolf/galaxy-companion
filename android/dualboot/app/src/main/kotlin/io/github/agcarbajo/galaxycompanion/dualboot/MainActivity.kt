@@ -174,6 +174,17 @@ fun SwitcherScreen(vm: SwitcherViewModel = viewModel()) {
                     StorageCard(state)
                 }
 
+                state.fingerprint?.let { fp ->
+                    SectionTitle(stringResource(R.string.section_fingerprint))
+                    FingerprintCard(
+                        fp,
+                        message = state.fingerprintMessage,
+                        enabled = !state.busy && !state.loading && !state.fingerprintBusy,
+                        onLinux = { vm.fingerprintToLinux() },
+                        onStorage = { vm.fingerprintToStorage() },
+                    )
+                }
+
                 SectionTitle(stringResource(R.string.section_settings))
                 SettingsCard(
                     enabled = !state.busy && !state.loading,
@@ -545,6 +556,88 @@ private fun StorageCard(state: UiState) {
                 }
             }
         }
+    }
+}
+
+/**
+ * This tablet's fingerprint optical data, for Linux and for keeping.
+ *
+ * Linux ships a generic copy; this one is the unit's own, and only Android
+ * can read it.  It is copied to Linux once automatically ([Fingerprint.autoCopy]).
+ */
+@Composable
+private fun FingerprintCard(
+    fp: Fingerprint.Status,
+    message: Int?,
+    enabled: Boolean,
+    onLinux: () -> Unit,
+    onStorage: () -> Unit,
+) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            StatusLine(
+                stringResource(R.string.fp_android),
+                if (fp.androidPath != null) stringResource(R.string.fp_android_found)
+                else stringResource(R.string.fp_android_missing),
+            )
+            StatusLine(
+                stringResource(R.string.fp_linux),
+                when {
+                    !fp.linuxFound -> stringResource(R.string.fp_linux_none)
+                    fp.pending -> stringResource(R.string.fp_linux_pending)
+                    fp.linuxSource == "android" -> stringResource(R.string.fp_linux_android)
+                    fp.linuxSource == "file" -> stringResource(R.string.fp_linux_file)
+                    fp.linuxSource == "efs" -> stringResource(R.string.fp_linux_efs)
+                    fp.linuxSource == "generic" -> stringResource(R.string.fp_linux_generic)
+                    else -> stringResource(R.string.fp_linux_unknown)
+                },
+            )
+            if (fp.linuxFound) StatusLine(
+                stringResource(R.string.fp_auto),
+                if (fp.copied) stringResource(R.string.fp_auto_done) else stringResource(R.string.fp_auto_not_yet),
+            )
+            message?.let {
+                Text(
+                    stringResource(it),
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            if (fp.linuxFound) TextButton(
+                onClick = onLinux,
+                enabled = enabled && fp.androidPath != null,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(0.dp),
+            ) {
+                Icon(Icons.Filled.Computer, contentDescription = null)
+                Spacer(Modifier.width(12.dp))
+                Text(stringResource(R.string.fp_recopy))
+            }
+            TextButton(
+                onClick = onStorage,
+                enabled = enabled && fp.androidPath != null,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(0.dp),
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(Modifier.width(12.dp))
+                Text(stringResource(R.string.fp_to_storage))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(title: String, value: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
